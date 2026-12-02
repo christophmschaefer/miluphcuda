@@ -31,4 +31,9 @@ __global__ void addoldselfgravity();
 __global__ void gravitation_from_point_masses(int calculate_nbody);
 __global__ void particles_gravitational_feedback(int n, double *, double *, double *);
 void backreaction_from_disk_to_point_masses(int calculate_nbody);
+#if GRAVITATING_POINT_MASSES && REMOVAL_LOG
+void init_removal_log(void);
+void flush_removal_log(void);
+void free_removal_log(void);
+#endif
 #endif

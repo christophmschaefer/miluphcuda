@@ -28,6 +28,7 @@
 #include "config_parameter.h"
 #include "pressure.h"
 #include "porosity.h"
+#include "gravity.h"
 #include <libconfig.h>
 #include <float.h>
 #include "aneos.h"
@@ -3110,6 +3111,10 @@ void copyToHostAndWriteToFile(int timestep, int lastTimestep)
         rc = pthread_join(fileIOthread, NULL);
         assert(0 == rc);
     }
+
+#if GRAVITATING_POINT_MASSES && REMOVAL_LOG
+    flush_removal_log();
+#endif
 
     /* calling additional functions to get correct values at timestep */
 #if DEBUG_MISC

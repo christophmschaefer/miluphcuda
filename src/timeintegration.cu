@@ -40,6 +40,7 @@
 #include "float.h"
 #include "extrema.h"
 #include "sinking.h"
+#include "gravity.h"
 #include "config_parameter.h"
 
 
@@ -271,6 +272,12 @@ void endIntegration(void)
 void timeIntegration()
 {
     initIntegration();
+#if GRAVITATING_POINT_MASSES && REMOVAL_LOG
+    init_removal_log();
+#endif
     integrator();
+#if GRAVITATING_POINT_MASSES && REMOVAL_LOG
+    free_removal_log();
+#endif
     endIntegration();
 }

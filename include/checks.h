@@ -210,6 +210,14 @@
 # endif
 #endif
 
+#if REMOVAL_LOG && !GRAVITATING_POINT_MASSES
+# error REMOVAL_LOG needs GRAVITATING_POINT_MASSES.
+#endif
+
+#if REMOVAL_LOG && PARTICLE_ACCRETION
+# error REMOVAL_LOG cannot be combined with PARTICLE_ACCRETION.
+#endif
+
 #if DIM == 1 && PARTICLE_ACCRETION
 # error Particle accretion only if DIM > 1.
 #endif

@@ -40,6 +40,8 @@
 #define GRAVITATING_POINT_MASSES 0
 
 // sink particles (set point masses to be sink particles)
+#define REMOVAL_LOG 0 // log every SPH particle that gets closer than rmin to a gravitating point mass (reason 1) or farther than rmax (reason 2) to removed_particles.txt: time, particle index, material, mass, position and velocity relative to the point mass; needs GRAVITATING_POINT_MASSES
+#define REMOVAL_LOG_MAX 1000000 // max. number of log entries between two output files
 #define PARTICLE_ACCRETION 0 // check if particle is bound to one of the sink particles (crossed the accretion radius, rmin); if also UPDATE_SINK_VALUES 1: particle is accreted and ignored afterwards, else: continues orbiting without being accreted
 #define UPDATE_SINK_VALUES 0 // add to sink the quantities of the accreted particle: mass, velocity and COM
 
