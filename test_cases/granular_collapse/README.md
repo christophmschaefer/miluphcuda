@@ -30,7 +30,7 @@ Experiment (Bui et al. 2008):
   no-slip, Adami et al. 2012).
 - Gravity in `boundary.cu` of this directory: the repository version plus `GRANULAR_COLLAPSE_GRAVITY` for all
   materials except the wall. `build.sh` copies it into the build.
-- End time 10 sqrt(H0/g) = 1.01 s, 50 outputs.
+- End time 15 sqrt(H0/g) = 1.51 s, 75 outputs.
 
 Yield strength: `COLLINS_PLASTICITY_SIMPLE`, sqrt(J2) <= mu p, with `friction_coefficient` mu = sin(phi) = 0.339.
 - In plane strain this is exactly Mohr-Coulomb. sqrt(J2) and p are the radius and the centre of the Mohr circle, and
@@ -77,24 +77,30 @@ The free surface is computed in bins of width 2 dx. The height of a bin is that 
 |-----------|----------------------------------------------------------------------------------|
 | finished  | the run reached t_end                                                            |
 | contained | no bar particle behind the back wall or below the floor (x, y > -dx/2)           |
-| at rest   | 99 % of the bar particles slower than 0.05 sqrt(g H0)                            |
+| at rest   | kinetic energy of the bars below 1e-6 M g H0                                     |
 | h_wall    | height at the back wall between 9.5 and 10.3 cm (experiment 10.0 cm)             |
 | x_1cm     | end of the last bin with h >= 1 cm between 30.7 and 41.5 cm (experiment 36.1 cm) |
 | rms       | rms difference of the free surface to the experiment for x <= 40 cm below 0.8 cm |
 
-Reference values: the same set-up at res 200 (rk2_adaptive, three jittered seeds; this set-up with the Mohr-Coulomb
-limit of `MURDOCH_ENVELOPE`, which is the same yield strength):
+Reference values (rk2_adaptive). The res 200 values are from three jittered seeds with the Mohr-Coulomb limit of
+`MURDOCH_ENVELOPE`, which is the same yield strength.
 
-| scheme         | h_wall [cm] | x_1cm [cm]     | rms [cm]        |
-|----------------|-------------|----------------|-----------------|
-| constant alpha | 10.0        | 37.4 +- 0.1    | 0.25            |
-| INVISCID_SPH   | 10.0        | 39.8 +- 0.1    | 0.52            |
-| experiment     | 10.0        | 36.1           |                 |
+| scheme                    | h_wall [cm] | x_1cm [cm]  | rms [cm] |
+|---------------------------|-------------|-------------|----------|
+| constant alpha, res 100   | 9.99        | 37.2        | 0.21     |
+| INVISCID_SPH, res 100     | 9.99        | 40.8        | 0.53     |
+| constant alpha, res 200   | 10.0        | 37.4 +- 0.1 | 0.25     |
+| INVISCID_SPH, res 200     | 10.0        | 39.8 +- 0.1 | 0.52     |
+| experiment                | 10.0        | 36.1        |          |
 
-Both schemes run slightly further than the experiment, the switch by 10 %.
+Both schemes run slightly further than the experiment, the switch by about 10 %.
 
-The tolerances allow for the coarser default resolution (res 100) and for other integrators. They are to be confirmed
-with the first runs of this test at res 100 and with kdk.
+With INVISCID_SPH the deposit needs about twice as long to come to rest. At res 100, E_kin falls below 1e-6 M g H0
+after about 0.6 s with constant alpha and after about 1.3 s with the switch (extrapolated), hence t_end = 15 sqrt(H0/g). The flow
+after the front has stopped is slow (mean velocity of the bars about 1 mm/s at t = 1 s) and changes the free surface
+by about 0.1 mm.
+
+The tolerances still have to be confirmed for other integrators, e.g. kdk.
 
 ## Notes
 

@@ -8,14 +8,17 @@ Free surface: bins of width 2 dx for x >= 0, height of a bin = highest particle 
 Checks per run (PASS/FAIL), last output:
     finished     the run reached t_end
     contained    no bar particle behind the back wall or below the floor (x, y > -dx/2)
-    at rest      99 % of the bar particles slower than 0.05 sqrt(g H0)
+    at rest      kinetic energy of the bars below 1e-6 M g H0 (99th percentile of the speed for information)
     h_wall       height of the deposit at the back wall, experiment 10.0 cm
     x_1cm        runout: end of the last bin with h >= 1 cm, experiment 36.1 cm
     rms          rms difference of the free surface for x <= 40 cm
 Writes granular_collapse.png and exits with status 1 if a check fails.
 
-The tolerances are set from the runs of the same set-up at res 200 (rk2_adaptive, Wendland C2, three jittered seeds):
-constant alpha  h_wall 10.0 cm, x_1cm 37.4 cm, rms 0.25 cm; INVISCID_SPH  10.0 cm, 39.8 cm, 0.52 cm.
+Reference values (rk2_adaptive, Wendland C2), h_wall, x_1cm, rms:
+    res 100, this test        constant alpha  9.99 cm, 37.2 cm, 0.21 cm;  INVISCID_SPH  9.99 cm, 40.8 cm, 0.53 cm
+    res 200, three seeds      constant alpha  10.0 cm, 37.4 cm, 0.25 cm;  INVISCID_SPH  10.0 cm, 39.8 cm, 0.52 cm
+At res 100 the deposit is at rest (E_kin < 1e-6 M g H0) after about 0.6 s with constant alpha and after about 1.3 s with
+INVISCID_SPH, whose post-flow decays more slowly; t_end = 15 sqrt(H0/g) = 1.5 s.
 """
 import glob
 import math
@@ -72,10 +75,11 @@ def check_run(d, exp):
     rms = math.sqrt(np.mean((np.interp(exp[m, 0] / 100, xc, h) * 100 - exp[m, 1]) ** 2))
     speed = np.sqrt((v ** 2).sum(axis=1))
     v99 = np.percentile(speed, 99) / math.sqrt(s["g"] * H0)
+    ekin = 0.5 * np.mean(speed ** 2) / (s["g"] * H0)   # E_kin / (M g H0), equal particle masses
     res = [("finished", t >= 0.999 * s["t_end"], f"t = {t:.4g} s, t_end = {s['t_end']:.4g} s"),
            ("contained", bool((x[:, 0] > -dx / 2).all() and (x[:, 1] > -dx / 2).all()),
             f"min x = {x[:, 0].min() * 100:.2f} cm, min y = {x[:, 1].min() * 100:.2f} cm"),
-           ("at rest", v99 < 0.05, f"99th percentile of the speed {v99:.3g} sqrt(g H0)")]
+           ("at rest", ekin < 1e-6, f"E_kin = {ekin:.3g} M g H0 (99th percentile of the speed {v99:.3g} sqrt(g H0))")]
     for key, val, unit in (("h_wall", h_wall, "cm"), ("x_1cm", x_1cm, "cm"), ("rms", rms, "cm")):
         lo, hi = TOL[key]
         res.append((key, lo <= val <= hi, f"{val:.2f} {unit} (allowed {lo:.2f} to {hi:.2f})"))

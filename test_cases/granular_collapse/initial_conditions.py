@@ -43,8 +43,8 @@ def main():
     ap.add_argument("--jitter", type=float, default=0.05,
                     help="random displacement of the bars particles, uniform in +-jitter dx per coordinate")
     ap.add_argument("--seed", type=int, default=1)
-    ap.add_argument("--tfac", type=float, default=10.0, help="end time t_end = tfac sqrt(H0/g)")
-    ap.add_argument("--nout", type=int, default=50, help="number of outputs")
+    ap.add_argument("--tfac", type=float, default=15.0, help="end time t_end = tfac sqrt(H0/g)")
+    ap.add_argument("--nout", type=int, default=75, help="number of outputs")
     ap.add_argument("--av-alpha", type=float, default=1.0, help="alpha (with INVISCID_SPH: alpha_max)")
     ap.add_argument("--av-beta", type=float, default=2.0)
     ap.add_argument("--outdir", default=".")
