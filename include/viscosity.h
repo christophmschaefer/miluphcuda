@@ -47,8 +47,7 @@ __global__ void initInviscidSPH(void);
 #if ARTIFICIAL_VISCOSITY
 /**
  * @brief Signal velocity of the artificial viscosity of particle i for the time step criteria of the integrators,
- * 1.2 alpha cs_i + beta muijmax_i; with INVISCID_SPH alpha_i and beta_i = alpha_i beta/alpha of the particle instead
- * of alpha and beta of the material.
+ * 1.2 alpha cs_i + beta muijmax_i with alpha and beta of the material, also with INVISCID_SPH (see viscosity.cu).
  */
 __device__ double artviscSignalVelocity(int i, int matId);
 #endif

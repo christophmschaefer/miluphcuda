@@ -200,20 +200,16 @@ __global__ void calculate_shear_stress_tensor(int *interactions)
 
 #if ARTIFICIAL_VISCOSITY
 /*
- * Signal velocity of the artificial viscosity for the time step: 1.2 alpha cs_i + beta muijmax_i. With INVISCID_SPH the
- * pair uses alpha_ij = (alpha_i + alpha_j)/2 <= max(alpha_i, alpha_j), and mu_ij = mu_ji enters muijmax of both
- * particles, so alpha_i and beta_i of the particle are sufficient: the particle with the larger alpha covers the pair.
+ * Signal velocity of the artificial viscosity for the time step: 1.2 alpha cs_i + beta muijmax_i with alpha and beta of
+ * the material, also with INVISCID_SPH (alpha = alpha_max). The term is a safety margin of the Courant limits of the
+ * integrators: with alpha_i of the switch instead, alpha_i = 0 away from shocks gives dt = 0.4 sml/c (kdk: with the
+ * shear wave speed), i.e. c dt/dx = 1.0 for sml = 2.5 dx, beyond the stability limit of the leapfrog in 2D. A 2D
+ * granular column with kdk then blows up within the first 0.02 s (test_cases/granular_collapse), while rk2_adaptive
+ * with its error control and kdk with constant alpha stay stable.
  */
 __device__ double artviscSignalVelocity(int i, int matId)
 {
-    double alpha = matAlpha[matId];
-    double beta = matBeta[matId];
-
-#if INVISCID_SPH
-    beta = alpha > 0.0 ? p.av_alpha[i] * beta / alpha : 0.0;
-    alpha = p.av_alpha[i];
-#endif
-    return 1.2 * alpha * p.cs[i] + beta * p.muijmax[i];
+    return 1.2 * matAlpha[matId] * p.cs[i] + matBeta[matId] * p.muijmax[i];
 }
 #endif
 
