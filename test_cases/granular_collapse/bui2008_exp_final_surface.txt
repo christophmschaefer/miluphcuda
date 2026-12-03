@@ -1,0 +1,26 @@
+# x [cm]  y [cm]: final free surface, Bui et al. (2008) aluminium-bar collapse,
+# digitised from the vector figure of Schaefer et al. (2017, PSS 141, 35), Fig. 1; marker centres, accuracy ~0.05 cm
+# first point set to (0, 10) (marker clipped by the axis)
+0.00 10.00
+1.81 9.62
+3.85 9.43
+5.91 9.09
+7.91 8.52
+10.02 7.82
+12.05 7.46
+14.10 6.90
+16.14 6.35
+18.16 5.42
+20.04 4.81
+22.00 4.14
+24.09 3.39
+26.13 3.01
+28.10 2.43
+30.35 2.10
+32.25 1.70
+34.40 1.31
+36.44 0.91
+38.48 0.47
+40.77 0.28
+42.76 0.26
+44.72 0.20
