@@ -48,6 +48,7 @@
 #include "rhs.h"
 #include "damage.h"
 #include "fast_integration.h"
+#include "viscosity.h"
 #include <float.h>
 #include <string.h>
 
@@ -266,7 +267,7 @@ __global__ void kdkLimitTimestep(double *limitsPerBlock)
             signal = p.cs[i];
 #endif
 #if ARTIFICIAL_VISCOSITY
-            signal += 1.2 * matAlpha[matId] * p.cs[i] + matBeta[matId] * p.muijmax[i];
+            signal += artviscSignalVelocity(i, matId);
 #endif
             if (signal > 0.0) {
                 lim[KDK_LIMIT_COURANT] = min(lim[KDK_LIMIT_COURANT], KDK_COURANT_FACT * p.h[i] / signal);

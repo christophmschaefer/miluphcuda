@@ -34,6 +34,7 @@
 #include "rhs.h"
 #include "damage.h"
 #include "fast_integration.h"
+#include "viscosity.h"
 #include <float.h>
 
 /* predictor corrector scheme with an initial step of dt/2 and the corrector step with dt */
@@ -498,12 +499,13 @@ __global__ void setTimestep(double *forcesPerBlock, double *courantPerBlock, dou
         courant = min(courant, temp);
 
 #if ARTIFICIAL_VISCOSITY
-        temp = COURANT_FACT * sml / (p.cs[i] + 1.2 * (matAlpha[matId]) * p.cs[i] + matBeta[matId] * p.muijmax[i]);
+        temp = COURANT_FACT * sml / (p.cs[i] + artviscSignalVelocity(i, matId));
         dtartvisc = min(dtartvisc, temp);
 #endif
 #if INVISCID_SPH
         if (p.dav_alphadt[i] != 0) {
-            temp = SAFETY_FIRST * (fabs(p.av_alpha[i])+av_alphamin_d)/fabs(p.dav_alphadt[i]);
+            temp = fabs(p.av_alpha[i]) + fmax(av_alphamin_d, INVISCID_SPH_DT_ALPHAMIN * matAlpha[matId]);
+            temp = SAFETY_FIRST * temp / fabs(p.dav_alphadt[i]);
             dtav_alpha = min(temp, dtav_alpha);
         }
 #endif
@@ -669,8 +671,15 @@ __global__ void setTimestep(double *forcesPerBlock, double *courantPerBlock, dou
             if (dt > dtmax) {
                 dt = dtmax;
             }
-            printf("Time Step Information: dt(v and x): %e dtS: %e dte: %e dtrho: %e dtdamage: %e dtalpha: %e dtalpha_epspor: %e dtepsilon_v: %e\n",
+            printf("Time Step Information: dt(v and x): %e dtS: %e dte: %e dtrho: %e dtdamage: %e dtalpha: %e dtalpha_epspor: %e dtepsilon_v: %e",
                     dtx, dtS, dte, dtrho, dtdamage, dtalpha, dtalpha_epspor, dtepsilon_v);
+#if ARTIFICIAL_VISCOSITY
+            printf(" dtartvisc: %e", dtartvisc);
+#endif
+#if INVISCID_SPH
+            printf(" dtav_alpha: %e", dtav_alpha);
+#endif
+            printf("\n");
             printf("time: %e timestep set to %e, integrating until %e \n", currentTimeD, dt, endTimeD);
 #if !PALPHA_POROSITY
             currentTimeD += dt;

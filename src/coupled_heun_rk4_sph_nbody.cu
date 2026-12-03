@@ -47,6 +47,7 @@
 #include "gravity.h"
 #include "damage.h"
 #include "fast_integration.h"
+#include "viscosity.h"
 #include <float.h>
 
 
@@ -423,12 +424,13 @@ __global__ void setTimestep_heun(double *forcesPerBlock, double *courantPerBlock
         courant = min(courant, temp);
 
 #if ARTIFICIAL_VISCOSITY
-        temp = COURANT_FACT * sml / (p.cs[i] + 1.2 * (matAlpha[matId]) * p.cs[i] + matBeta[matId] * p.muijmax[i]);
+        temp = COURANT_FACT * sml / (p.cs[i] + artviscSignalVelocity(i, matId));
         dtartvisc = min(dtartvisc, temp);
 #endif
 #if INVISCID_SPH
         if (p.dav_alphadt[i] != 0) {
-            temp = SAFETY_FIRST * (fabs(p.av_alpha[i])+av_alphamin_d)/fabs(p.dav_alphadt[i]);
+            temp = fabs(p.av_alpha[i]) + fmax(av_alphamin_d, INVISCID_SPH_DT_ALPHAMIN * matAlpha[matId]);
+            temp = SAFETY_FIRST * temp / fabs(p.dav_alphadt[i]);
             dtav_alpha = min(temp, dtav_alpha);
         }
 
@@ -612,6 +614,12 @@ __global__ void setTimestep_heun(double *forcesPerBlock, double *courantPerBlock
 #if EPSALPHA_POROSITY
             printf("distention: %.17e ", dtalpha_epspor);
             printf("epsilon: %.17e ", dtepsilon_v);
+#endif
+#if ARTIFICIAL_VISCOSITY
+            printf("artvisc: %.17e ", dtartvisc);
+#endif
+#if INVISCID_SPH
+            printf("av_alpha: %.17e ", dtav_alpha);
 #endif
             printf("\n");
             printf("time: %.17e timestep set to %.17e, integrating until %.17e \n", currentTimeD, dt, endTimeD);

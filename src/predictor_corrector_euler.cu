@@ -36,6 +36,7 @@
 #include "rhs.h"
 #include "damage.h"
 #include "fast_integration.h"
+#include "viscosity.h"
 #include <float.h>
 
 
@@ -449,12 +450,13 @@ __global__ void setTimestep_euler(double *forcesPerBlock, double *courantPerBloc
         courant = min(courant, temp);
 
 #if ARTIFICIAL_VISCOSITY
-        temp = COURANT_FACT * sml / (p.cs[i] + 1.2 * (matAlpha[matId]) * p.cs[i] + matBeta[matId] * p.muijmax[i]);
+        temp = COURANT_FACT * sml / (p.cs[i] + artviscSignalVelocity(i, matId));
         dtartvisc = min(dtartvisc, temp);
 #endif
 #if INVISCID_SPH
         if (p.dav_alphadt[i] != 0) {
-            temp = SAFETY_FIRST * (fabs(p.av_alpha[i])+av_alphamin_d)/fabs(p.dav_alphadt[i]);
+            temp = fabs(p.av_alpha[i]) + fmax(av_alphamin_d, INVISCID_SPH_DT_ALPHAMIN * matAlpha[matId]);
+            temp = SAFETY_FIRST * temp / fabs(p.dav_alphadt[i]);
             dtav_alpha = min(temp, dtav_alpha);
         }
 
@@ -620,7 +622,14 @@ __global__ void setTimestep_euler(double *forcesPerBlock, double *courantPerBloc
 #endif
             dt = min(dt, endTimeD - currentTimeD);
             if (dt > dtmax) dt = dtmax;
-            printf("Time Step Information: dt(v and x): %.17e dtS: %.17e dte: %.17e dtrho: %.17e dtdamage: %.17e dtalpha: %.17e dtalpha_epspor: %.17e dtepsilon_v: %.17e\n", dtx, dtS, dte, dtrho, dtdamage, dtalpha, dtalpha_epspor, dtepsilon_v);
+            printf("Time Step Information: dt(v and x): %.17e dtS: %.17e dte: %.17e dtrho: %.17e dtdamage: %.17e dtalpha: %.17e dtalpha_epspor: %.17e dtepsilon_v: %.17e", dtx, dtS, dte, dtrho, dtdamage, dtalpha, dtalpha_epspor, dtepsilon_v);
+#if ARTIFICIAL_VISCOSITY
+            printf(" dtartvisc: %.17e", dtartvisc);
+#endif
+#if INVISCID_SPH
+            printf(" dtav_alpha: %.17e", dtav_alpha);
+#endif
+            printf("\n");
             printf("time: %.17e timestep set to %.17e, integrating until %.17e \n", currentTimeD, dt, endTimeD);
 #if !PALPHA_POROSITY
             currentTimeD += dt;

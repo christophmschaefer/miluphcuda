@@ -198,6 +198,26 @@ __global__ void calculate_shear_stress_tensor(int *interactions)
 #endif
 
 
+#if ARTIFICIAL_VISCOSITY
+/*
+ * Signal velocity of the artificial viscosity for the time step: 1.2 alpha cs_i + beta muijmax_i. With INVISCID_SPH the
+ * pair uses alpha_ij = (alpha_i + alpha_j)/2 <= max(alpha_i, alpha_j), and mu_ij = mu_ji enters muijmax of both
+ * particles, so alpha_i and beta_i of the particle are sufficient: the particle with the larger alpha covers the pair.
+ */
+__device__ double artviscSignalVelocity(int i, int matId)
+{
+    double alpha = matAlpha[matId];
+    double beta = matBeta[matId];
+
+#if INVISCID_SPH
+    beta = alpha > 0.0 ? p.av_alpha[i] * beta / alpha : 0.0;
+    alpha = p.av_alpha[i];
+#endif
+    return 1.2 * alpha * p.cs[i] + beta * p.muijmax[i];
+}
+#endif
+
+
 #if INVISCID_SPH
 /*
  * Time-dependent artificial viscosity of Cullen & Dehnen (2010, MNRAS 408, 669), "inviscid SPH".
