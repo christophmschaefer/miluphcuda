@@ -120,6 +120,21 @@ mostly underestimate the crater radius.
 
 Reference values of miluphcuda: still to be added after the first runs (res 7 and 10, rk2_adaptive and kdk).
 
+## Set-up of Schaefer et al. (2016)
+
+The input files of 2015 (`alloy6061_3D.py`, `material.cfg`) had:
+- projectile diameter 6.35 mm (the paper says radius by mistake), 136 particles on a cubic lattice with 1 mm spacing,
+  4 mm above the target, lab frame, same material ID as the target;
+- target 10 cm x 10 cm x 5 cm, cubic lattice with dx = 1 mm, i.e. 500000 particles;
+- sml = 2.3 mm (2.3 dx), shear modulus 26 GPa, yield stress 276 MPa, alpha = 1, beta = 2 (the paper says Y0 = 100 MPa
+  and alpha = 0.5, beta = 0), Tillotson as here.
+
+Closest set-up with this test:
+
+```
+RES=6.35 ./run.sh --width 0.1 --thickness 0.05 --sml-factor 2.3
+```
+
 ## Notes
 
 - Measuring D at the original surface is an assumption about how Prater measured the diameter on the radiographs.

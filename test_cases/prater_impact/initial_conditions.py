@@ -47,7 +47,8 @@ def lattice(n, dx):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--res", type=int, default=7, help="particles per projectile diameter (dx = d/res)")
+    ap.add_argument("--res", type=float, default=7,
+                    help="particles per projectile diameter (dx = d/res), e.g. 6.35 for dx = 1 mm as in Schaefer et al. 2016")
     ap.add_argument("--width", type=float, default=0.06, help="lateral size L of the target [m]")
     ap.add_argument("--thickness", type=float, default=0.04, help="thickness H of the target [m]")
     ap.add_argument("--speed", type=float, default=V_IMP, help="impact speed [m/s]")
@@ -81,7 +82,8 @@ def main():
     # cell, n odd or even) whose number times dx^3 is closest to the volume of the sphere; lowest particle at dx/2
     nideal = math.pi * a.res ** 3 / 6
     best = None
-    for n in (a.res + 3, a.res + 4):
+    nr = int(math.ceil(a.res))
+    for n in (nr + 3, nr + 4):
         g = lattice(n, dx)
         X, Y, Z = np.meshgrid(g, g, g, indexing="ij")
         xs = np.column_stack((X.ravel(), Y.ravel(), Z.ravel()))

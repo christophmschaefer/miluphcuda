@@ -126,7 +126,7 @@ def main():
         cb = fig.colorbar(im, cax=fig.add_axes((0.93, 0.1, 0.012, 0.78)), extend="both")
         cb.set_label("density [kg/m$^3$]" if a.quantity == "rho" else a.quantity, color="0.8")
         cb.ax.tick_params(colors="0.8")
-        fig.suptitle("Prater impact, res %d, t = %.2f us" % (s["res"], t * 1e6), color="white")
+        fig.suptitle("Prater impact, res %g, t = %.2f us" % (s["res"], t * 1e6), color="white")
         fig.savefig(ff.stdin, format="png", facecolor="black")
         plt.close(fig)
         print("\r%d/%d" % (n + 1, len(fs)), end="", flush=True)

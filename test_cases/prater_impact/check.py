@@ -145,7 +145,7 @@ def main():
         ok = bool(np.isfinite(val) and abs(val / A - 1) <= TOL)
         res.append((name, ok, "%.3f, experiment %.2f (%+.1f %%), tolerance +-%d %%"
                     % (val, A, 100 * (val / A - 1), 100 * TOL)))
-    print("prater_impact: res %d, dx = %.4g mm, %d outputs, last t = %.4g us" % (s["res"], dx * 1e3, len(fs), t[-1] * 1e6))
+    print("prater_impact: res %g, dx = %.4g mm, %d outputs, last t = %.4g us" % (s["res"], dx * 1e3, len(fs), t[-1] * 1e6))
     print("  final crater: p = %.3f cm, D = %.3f cm (experiment 1.31 cm, 2.63 cm), rim crest diameter %.3f cm, "
           "rim height %.3f cm, D from h(r) = 0: %.3f cm"
           % (p[-1] * 100, D[-1] * 100, Dr[-1] * 100, np.nanmax(h) * 100, Dh[-1] * 100))
