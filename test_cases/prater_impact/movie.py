@@ -3,11 +3,14 @@
 Movie of test_cases/prater_impact (run/impact.NNNN.h5), two panels per frame:
     left   3D cutaway of the half y >= 0, seen obliquely from the cut: the cut face (0 <= y < 2 dx), the top surface
            with rim and crater wall (particles less than 3 dx below the free surface of their column, approximately)
-           and everything above z = 0; target coloured by density, projectile material in white
-    right  x-z slice 0 <= y < dx (one lattice layer, the target layers lie at y = +-dx/2), coloured by density (or --quantity), projectile material outlined in white
+           and everything above z = 0
+    right  x-z slice 0 <= y < dx (one lattice layer, the target layers lie at y = +-dx/2)
+Target coloured by density, diverging around rho0 (compression red, expansion blue, undisturbed light grey, range
+--rho-range), or by --quantity (plasma, 1st to 99th percentile of the last output); projectile material in green.
 Frames are piped to ffmpeg (H.264, yuv420p). Needs h5py, matplotlib, ffmpeg.
 
-usage: ./movie.py [--rundir run] [--out prater_impact.mp4] [--quantity rho|p|e|...] [--every 1] [--stride 1]
+usage: ./movie.py [--rundir run] [--out prater_impact.mp4] [--quantity rho|p|e|...] [--rho-range 0.2] [--every 1]
+                  [--stride 1] [--zoom 2.5]
 """
 import argparse
 import glob
@@ -19,6 +22,9 @@ import h5py
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.colors import TwoSlopeNorm, Normalize
+
+PROJ = "#2bd95b"   # projectile material
 
 
 def read_setup(d):
@@ -41,6 +47,8 @@ def main():
     ap.add_argument("--every", type=int, default=1, help="use every n-th output")
     ap.add_argument("--stride", type=int, default=1, help="plot every n-th particle in the 3D panel")
     ap.add_argument("--fps", type=int, default=10)
+    ap.add_argument("--rho-range", type=float, default=0.2,
+                    help="colour range of the density: rho0 (1 +- rho-range), clipped beyond")
     ap.add_argument("--zoom", type=float, default=2.5, help="half width of the view in cm")
     a = ap.parse_args()
 
@@ -53,10 +61,14 @@ def main():
     with h5py.File(fs[-1], "r") as f:
         q = f[a.quantity][...]
     if a.quantity == "rho":
-        vmin, vmax = 0.5 * s["rho0"], 1.5 * s["rho0"]
+        # diverging around the reference density: compression red, expansion blue, undisturbed light grey
+        r0 = s["rho0"]
+        norm = TwoSlopeNorm(vmin=(1 - a.rho_range) * r0, vcenter=r0, vmax=(1 + a.rho_range) * r0)
+        cmap = "RdBu_r"
     else:
         vmin, vmax = np.percentile(q, [1, 99])
-    cmap = "plasma"
+        norm = Normalize(vmin=vmin, vmax=vmax)
+        cmap = "plasma"
 
     w, h, dpi = 1600, 800, 100
     ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", str(a.fps),
@@ -87,9 +99,9 @@ def main():
         sel &= (np.arange(len(x)) % a.stride == 0) | (mt == 1)
         tg = sel & (mt == 0)
         pr = sel & (mt == 1)
-        ax.scatter(x[tg, 0] * 100, x[tg, 1] * 100, x[tg, 2] * 100, c=c[tg], cmap=cmap, vmin=vmin, vmax=vmax,
+        ax.scatter(x[tg, 0] * 100, x[tg, 1] * 100, x[tg, 2] * 100, c=c[tg], cmap=cmap, norm=norm,
                    s=1.5, linewidths=0, depthshade=False)
-        ax.scatter(x[pr, 0] * 100, x[pr, 1] * 100, x[pr, 2] * 100, c="white", s=3, linewidths=0, depthshade=False)
+        ax.scatter(x[pr, 0] * 100, x[pr, 1] * 100, x[pr, 2] * 100, c=PROJ, s=4, linewidths=0, depthshade=False)
         ax.set_xlim(-a.zoom, a.zoom)
         ax.set_ylim(0, 2 * a.zoom)
         ax.set_zlim(-a.zoom, a.zoom)
@@ -100,8 +112,8 @@ def main():
         ax2 = fig.add_axes((0.56, 0.1, 0.36, 0.78), facecolor="black")
         sl = (x[:, 1] >= 0) & (x[:, 1] < dx)
         im = ax2.scatter(x[sl & (mt == 0), 0] * 100, x[sl & (mt == 0), 2] * 100, c=c[sl & (mt == 0)], cmap=cmap,
-                         vmin=vmin, vmax=vmax, s=4, linewidths=0)
-        ax2.scatter(x[sl & (mt == 1), 0] * 100, x[sl & (mt == 1), 2] * 100, c="white", s=6, linewidths=0)
+                         norm=norm, s=5, linewidths=0)
+        ax2.scatter(x[sl & (mt == 1), 0] * 100, x[sl & (mt == 1), 2] * 100, c=PROJ, s=8, linewidths=0)
         ax2.axhline(0, color="0.5", lw=0.6, ls=":")
         ax2.set_xlim(-a.zoom, a.zoom)
         ax2.set_ylim(-a.zoom, a.zoom)
@@ -111,8 +123,8 @@ def main():
             sp.set_color("0.5")
         ax2.set_xlabel("x [cm]", color="0.8")
         ax2.set_ylabel("z [cm]", color="0.8")
-        cb = fig.colorbar(im, cax=fig.add_axes((0.93, 0.1, 0.012, 0.78)))
-        cb.set_label(a.quantity, color="0.8")
+        cb = fig.colorbar(im, cax=fig.add_axes((0.93, 0.1, 0.012, 0.78)), extend="both")
+        cb.set_label("density [kg/m$^3$]" if a.quantity == "rho" else a.quantity, color="0.8")
         cb.ax.tick_params(colors="0.8")
         fig.suptitle("Prater impact, res %d, t = %.2f us" % (s["res"], t * 1e6), color="white")
         fig.savefig(ff.stdin, format="png", facecolor="black")
