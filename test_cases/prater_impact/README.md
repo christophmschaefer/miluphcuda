@@ -1,0 +1,121 @@
+# Prater impact: aluminium sphere into Al 6061-T6 at 7 km/s
+
+This test covers hypervelocity cratering in a metal target:
+- the normal impact of an aluminium sphere into a thick Al 6061-T6 plate at 7 km/s (Prater 1970);
+- the growth and final size of the crater (depth and diameter) compared with the experiment.
+
+It tests together:
+- the Tillotson eos (`EOS_TYPE_TILLOTSON`) and the energy equation in strong shocks;
+- `VON_MISES_PLASTICITY`, which ends the crater growth;
+- `TENSORIAL_CORRECTION`;
+- the artificial viscosity and the integrator.
+
+It is the reference case of Schaefer et al. (2016, A&A 590, A19, Sect. 4.3) and of the SBI cratering project.
+
+## Experiment
+
+Prater (1970), *Hypervelocity impact: material strength effects on crater formation and shock propagation in three
+aluminum alloys*, AFML-TR-70-295 (DTIC AD0718461); also one of the validation cases of Pierazzo et al. (2008,
+Meteorit. Planet. Sci. 43, 1917).
+
+Table IV, 6061-T6 targets (projectiles 2017 Al spheres of 0.635 cm diameter):
+
+| round | velocity [km/s] | target thickness [cm] |
+|-------|-----------------|-----------------------|
+| 2684  | 6.63            | 2.54                  |
+| 2685  | 7.0 (estimated) | 4.13                  |
+| 2686  | 7.01            | 3.18                  |
+| 268?  | 6.70            | 4.01                  |
+| 2694  | 6.80            | 3.56                  |
+
+(The number of the fourth round is not legible in the scanned report.)
+
+The crater was measured on flash x-radiographs. Table V (case 6, 6061-T6, 7.0 km/s nominal) fits the growth as
+(D/d, p/d) = A - B exp(-(t/d)/tau), with t/d in us/cm:
+
+| quantity         | A    | B    | tau [us/cm] |
+|------------------|------|------|-------------|
+| diameter D/d     | 4.14 | 3.14 | 8.6         |
+| penetration p/d  | 2.07 | 1.57 | 7.7 (std. deviation 0.08) |
+
+For d = 0.635 cm, the final crater is D = 2.63 cm and p = 1.31 cm. The time scales are 5.5 us (D) and 4.9 us
+(p), so the crater has reached its final size after about 40 us.
+
+Table II: static yield strength of 6061-T6 40000 psi = 2.76 kbar = 276 MPa.
+
+Note: Schaefer et al. (2016) give the projectile *radius* as 6.35 mm. In Prater (1970) 0.635 cm is the *diameter*.
+They also used Y0 = 100 MPa and alpha = 0.5, beta = 0.
+
+## Set-up
+
+`initial_conditions.py`:
+- 3D, simple cubic lattice, dx = d/res, default res = 7: dx = 0.907 mm, 191664 target and 179 projectile particles.
+- Target: box of 6 cm x 6 cm x 4 cm (lateral size and thickness about 2.3 and 3 crater diameters), surface at z = 0.
+- Projectile: complete lattice shells around its centre whose volume N dx^3 is closest to the sphere volume (179 dx^3 =
+  0.997 V at res 7), masses scaled to the sphere mass 0.362 g. The lattice of the projectile is shifted at random by up
+  to 0.1 dx per coordinate (`--jitter`, `--seed`), so that its particles do not start exactly above the columns of
+  the target. Its surface touches the target surface at t = 0.
+- Centre-of-mass frame: projectile -6993.6 m/s, target +6.4 m/s, so that the target does not drift and z = 0 remains
+  the original surface.
+- Material (both bodies, materials 0 and 1): Tillotson eos of aluminium (Melosh 1989, as in
+  `material-config/material_data/aluminum.till.cfg`), shear modulus 26.9 GPa, von Mises yield stress 276 MPa
+  (`--yield-stress`). No damage, no thermal softening, no work hardening.
+- sml = 2.1 dx (`--sml-factor`), constant, cubic spline kernel.
+- Artificial viscosity alpha = 1, beta = 2 (`--av-alpha`, `--av-beta`).
+- End time 60 us, 60 outputs (`--t-end`, `--nout`).
+
+Settings in `parameter.h` (differences to `include/parameter.h`):
+- `VON_MISES_PLASTICITY 1`, `COLLINS_PLASTICITY_SIMPLE 0`;
+- `PALPHA_POROSITY 0`, `STRESS_PALPHA_POROSITY 0`;
+- `FAST_INTEGRATION_SCHEME 0`;
+- `VARIABLE_SML 0`, `INTEGRATE_SML 0`, `READ_INITIAL_SML_FROM_PARTICLE_FILE 0` (sml from `material.cfg`).
+
+Particle file `impact.0000` (19 columns): x y z vx vy vz m rho e material Sxx Sxy Sxz Syx Syy Syz Szx Szy Szz.
+
+## Running
+
+```
+CUDA_DIR=/usr/local/cuda-12.8 GPU_ARCH=-arch=sm_80 ./build.sh     # or: ./build.sh /path/to/miluphcuda
+./run.sh                                                         # RES=10, INTEGRATOR=kdk, GPU=1 to change
+./run.sh --yield-stress 100e6 --av-alpha 0.5 --av-beta 0         # set-up of Schaefer et al. (2016)
+```
+
+`run.sh` writes `run/` (initial conditions, `material.cfg`, `setup.txt`, HDF5 output) and then runs `check.py`.
+`check.py`:
+- prints PASS or FAIL for each check;
+- plots `prater_impact.png` (crater growth with the fits of Prater, and the final crater profile);
+- exits with status 1 if a check fails.
+
+Particle numbers for other resolutions (target + projectile): res 6: 123462 + 123, res 8: 288800 + 257,
+res 10: 556668 + 515.
+
+## Checks
+
+Crater profile h(r): annuli of width dx around the impact axis. In each annulus, `check.py` starts at the particle
+closest to the middle of the target and goes upwards as long as the gap to the next particle is below 2 dx; h is the
+last particle + dx/2. Ejecta and spall do not count. Projectile material that lines the crater counts as crater floor.
+- p = -h of the central annulus (r < dx);
+- D = 2 r where h(r) crosses z = 0, i.e. at the original surface, below the rim. For D, h of an annulus is taken at
+  its outer radius, since in the rising crater wall the highest particle of an annulus lies at its outer edge.
+
+On a synthetic paraboloid crater (p = 1.31 cm, D = 2.63 cm, with rim and ejecta) at res 7 this gives D within 0.5 dx.
+
+| check    | criterion                                              |
+|----------|--------------------------------------------------------|
+| finished | the run reached t_end                                  |
+| p/d      | penetration within +-20 % of 2.07 (p = 1.31 cm)        |
+| D/d      | diameter within +-20 % of 4.14 (D = 2.63 cm)           |
+
+The tolerance is that of the codes in Pierazzo et al. (2008), which differ from the experiments by 10 to 20 % and
+mostly underestimate the crater radius.
+
+Reference values of miluphcuda: still to be added after the first runs (res 7 and 10, rk2_adaptive and kdk).
+
+## Notes
+
+- Measuring D at the original surface is an assumption about how Prater measured the diameter on the radiographs.
+- With constant yield strength, without work hardening and thermal softening, the final crater depends directly on
+  `--yield-stress`. The iSALE example of this case uses Johnson-Cook strength for 6061-T6 (A = 324 MPa, B = 114 MPa, n = 0.42,
+  C = 0.002, m = 1.34); `JC_PLASTICITY` of miluphcuda is still experimental.
+- Without the jitter, projectile particles start exactly above target columns. In the 3D SBI ensemble such alignments
+  stopped some runs near 7 km/s with a time step collapse (SMALLEST_DT_ALLOWED).
