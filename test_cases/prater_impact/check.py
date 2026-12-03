@@ -10,10 +10,14 @@ with t/d in us/cm, i.e. final crater D = 4.14 d = 2.63 cm and p = 2.07 d = 1.31 
 Crater profile h(r) (z = 0 is the original target surface, the run is in the centre-of-mass frame): annuli of width
 2 dx around the impact axis (with width dx the central annulus holds only about four particle columns); in each
 annulus, start at the particle closest to the middle of the target and go upwards through the particles as long as
-the gap to the next one is below 2 dx; h is the last particle + dx/2. Ejecta and spall are thus not counted. Penetration p = -h of the central annulus (r < 2 dx), diameter D = 2 r where h(r) crosses
-z = 0 (the original surface, i.e. below the rim); for D, h of an annulus is taken at its outer radius, since in the
-rising crater wall the highest particle of the annulus lies at its outer edge. Material of the projectile that lines
-the crater is counted as crater floor. For information, the diameter of the rim crest (highest point of h) is printed.
+the gap to the next one is below 2 dx; h is the last particle + dx/2. Ejecta and spall are thus not counted. Penetration p = -h of the central annulus (r < 2 dx). Material of the projectile that lines the crater is counted as
+crater floor.
+
+Diameter D at the original surface: in the slab -dx <= z < 0, the smallest distance of a particle from the axis in
+each of 16 sectors, D = 2 x median. Material above z = 0 (rim, ejecta curtain, an inward-leaning lip) does not enter.
+(D from the crossing h(r) = 0 does not work: a thin, steep ejecta curtain still attached to the rim raises h of the
+annuli at the crater edge.) For information, the diameter of the rim crest (highest point of h), the rim height and
+D from h(r) = 0 are printed, and the plot shows the cavity radius in slabs of thickness dx down to the floor.
 
 Checks (PASS/FAIL), last output:
     finished     the run reached t_end
@@ -70,6 +74,21 @@ def profile(x, dx, rmax, zstart, w):
     return rc, h
 
 
+def cavity_radius(x, dx, z0, z1, nsec=16):
+    """radius of the cavity in the slab z0 <= z < z1: median over nsec sectors of the smallest distance of a
+    particle from the axis"""
+    sl = (x[:, 2] >= z0) & (x[:, 2] < z1)
+    if not sl.any():
+        return float("nan")
+    r = np.hypot(x[sl, 0], x[sl, 1])
+    k = ((np.arctan2(x[sl, 1], x[sl, 0]) + math.pi) / (2 * math.pi) * nsec).astype(int) % nsec
+    rs = np.full(nsec, np.nan)
+    for j in range(nsec):
+        if (k == j).any():
+            rs[j] = r[k == j].min()
+    return float(np.nanmedian(rs))
+
+
 def crater(rc, h):
     """penetration and diameter from the profile"""
     p = max(-h[0], 0.0)
@@ -101,19 +120,24 @@ def main():
     rmax = 0.5 * s["width"] - 2 * dx
     zstart = -0.5 * s["thickness"]
     w = WBIN * dx
-    t, p, D, Dr = [], [], [], []
+    t, p, D, Dr, Dh = [], [], [], [], []
     for fn in fs:
         with h5py.File(fn, "r") as f:
             x = f["x"][...]
             mt = f["material_type"][...]
             ti = float(f["time"][0])
-        rc, h = profile(x[mt >= 0], dx, rmax, zstart, w)
-        pi, Di, Dri = crater(rc, h)
+        xa = x[mt >= 0]
+        rc, h = profile(xa, dx, rmax, zstart, w)
+        pi, Dhi, Dri = crater(rc, h)
+        Di = 2 * cavity_radius(xa, dx, -dx, 0.0) if pi > dx else 0.0
         t.append(ti)
         p.append(pi)
         D.append(Di)
+        Dh.append(Dhi)
         Dr.append(Dri)
     t, p, D, Dr = np.array(t), np.array(p), np.array(D), np.array(Dr)
+    zc = -(np.arange(max(int(p[-1] / dx), 1)) + 0.5) * dx    # cavity profile of the last output
+    Rz = np.array([cavity_radius(xa, dx, z - 0.5 * dx, z + 0.5 * dx) for z in zc])
     tod = t * 1e6 / (d * 100)    # t/d in us/cm
 
     res = [("finished", t[-1] >= 0.999 * s["t_end"], "t = %.4g us, t_end = %.4g us" % (t[-1] * 1e6, s["t_end"] * 1e6))]
@@ -123,7 +147,8 @@ def main():
                     % (val, A, 100 * (val / A - 1), 100 * TOL)))
     print("prater_impact: res %d, dx = %.4g mm, %d outputs, last t = %.4g us" % (s["res"], dx * 1e3, len(fs), t[-1] * 1e6))
     print("  final crater: p = %.3f cm, D = %.3f cm (experiment 1.31 cm, 2.63 cm), rim crest diameter %.3f cm, "
-          "rim height %.3f cm" % (p[-1] * 100, D[-1] * 100, Dr[-1] * 100, np.nanmax(h) * 100))
+          "rim height %.3f cm, D from h(r) = 0: %.3f cm"
+          % (p[-1] * 100, D[-1] * 100, Dr[-1] * 100, np.nanmax(h) * 100, Dh[-1] * 100))
     for name, ok, msg in res:
         print("  %-9s %s  %s" % (name, "PASS" if ok else "FAIL", msg))
 
@@ -142,6 +167,8 @@ def main():
         ax[0].legend(frameon=False, fontsize=8)
         ax[1].plot(rc * 100, h * 100, color="k", lw=1.2, label="miluphcuda, t = %.3g us" % (t[-1] * 1e6))
         ax[1].plot(-rc * 100, h * 100, color="k", lw=1.2)
+        ax[1].plot(np.r_[-Rz[::-1], Rz] * 100, np.r_[zc[::-1], zc] * 100, ".", ms=3, color="#3060c0",
+                   label="cavity radius in slabs of dx")
         R, P = 0.5 * D_EXP[0] * d * 100, P_EXP[0] * d * 100
         ax[1].plot([-R, R], [0, 0], "s", color="#f47230", label="experiment, D = %.2f cm" % (2 * R))
         ax[1].plot([0], [-P], "s", color="#1a9e77", label="experiment, p = %.2f cm" % P)

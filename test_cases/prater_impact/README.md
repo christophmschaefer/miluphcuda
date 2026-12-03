@@ -81,6 +81,8 @@ CUDA_DIR=/usr/local/cuda-12.8 GPU_ARCH=-arch=sm_80 ./build.sh     # or: ./build.
 ```
 
 `run.sh` writes `run/` (initial conditions, `material.cfg`, `setup.txt`, HDF5 output) and then runs `check.py`.
+`movie.py` makes `prater_impact.mp4` from `run/`: a 3D cutaway and an x-z slice coloured by density (`--quantity`).
+
 `check.py`:
 - prints PASS or FAIL for each check;
 - plots `prater_impact.png` (crater growth with the fits of Prater, and the final crater profile);
@@ -96,12 +98,16 @@ about four particle columns). In each annulus, `check.py` starts at the particle
 closest to the middle of the target and goes upwards as long as the gap to the next particle is below 2 dx; h is the
 last particle + dx/2. Ejecta and spall do not count. Projectile material that lines the crater counts as crater floor.
 - p = -h of the central annulus (r < 2 dx);
-- D = 2 r where h(r) crosses z = 0, i.e. at the original surface, below the rim. For D, h of an annulus is taken at
-  its outer radius, since in the rising crater wall the highest particle of an annulus lies at its outer edge;
-- for information, `check.py` also prints the diameter of the rim crest and the rim height.
+- D at the original surface: in the slab -dx <= z < 0, the smallest distance of a particle from the axis in each of
+  16 sectors, D = 2 x median. Material above z = 0 (rim, ejecta curtain, an inward-leaning lip) does not enter. The
+  crossing of h(r) with z = 0 does not work: a thin, steep ejecta curtain still attached to the rim raises h at the
+  crater edge;
+- for information, `check.py` also prints the diameter of the rim crest, the rim height and D from h(r) = 0, and
+  plots the cavity radius in slabs of thickness dx.
 
-On a synthetic paraboloid crater (p = 1.31 cm, D = 2.63 cm, with rim and ejecta) at res 7 this gives D within 0.1 dx and p 1.3 dx too small
-(the synthetic crater is lined with projectile material of about this thickness).
+On a synthetic paraboloid crater (p = 1.31 cm, D = 2.63 cm, with rim and ejecta) at res 7 this gives D within 0.2 dx, also with
+an inward-leaning curtain on the rim, and p 1.3 dx too small (the synthetic crater is lined with projectile material
+of about this thickness).
 
 | check    | criterion                                              |
 |----------|--------------------------------------------------------|
