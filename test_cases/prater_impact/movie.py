@@ -4,7 +4,7 @@ Movie of test_cases/prater_impact (run/impact.NNNN.h5), two panels per frame:
     left   3D cutaway of the half y >= 0, seen obliquely from the cut: the cut face (0 <= y < 2 dx), the top surface
            with rim and crater wall (particles less than 3 dx below the free surface of their column, approximately)
            and everything above z = 0; target coloured by density, projectile material in white
-    right  x-z slice |y| < dx/2, coloured by density (or --quantity), projectile material outlined in white
+    right  x-z slice 0 <= y < dx (one lattice layer, the target layers lie at y = +-dx/2), coloured by density (or --quantity), projectile material outlined in white
 Frames are piped to ffmpeg (H.264, yuv420p). Needs h5py, matplotlib, ffmpeg.
 
 usage: ./movie.py [--rundir run] [--out prater_impact.mp4] [--quantity rho|p|e|...] [--every 1] [--stride 1]
@@ -72,7 +72,7 @@ def main():
         x, mt, c = x[ok], mt[ok], c[ok]
         fig = plt.figure(figsize=(w / dpi, h / dpi), dpi=dpi, facecolor="black")
 
-        ax = fig.add_subplot(1, 2, 1, projection="3d", facecolor="black")
+        ax = fig.add_axes((0.0, 0.0, 0.5, 0.95), projection="3d", facecolor="black")
         sel = (x[:, 1] >= 0) & (np.abs(x[:, 0]) < L) & (x[:, 1] < L) & (x[:, 2] > -L) & (x[:, 2] < L)
         # surface particles: highest particles of columns of size 1.5 dx, minus 3 dx
         ix = np.floor(x[:, 0] / (1.5 * dx)).astype(int)
@@ -93,12 +93,12 @@ def main():
         ax.set_xlim(-a.zoom, a.zoom)
         ax.set_ylim(0, 2 * a.zoom)
         ax.set_zlim(-a.zoom, a.zoom)
-        ax.set_box_aspect((2, 2, 2))
+        ax.set_box_aspect((2, 2, 2), zoom=1.2)
         ax.view_init(elev=20, azim=-70)
         ax.set_axis_off()
 
-        ax2 = fig.add_subplot(1, 2, 2, facecolor="black")
-        sl = np.abs(x[:, 1]) < 0.5 * dx
+        ax2 = fig.add_axes((0.56, 0.1, 0.36, 0.78), facecolor="black")
+        sl = (x[:, 1] >= 0) & (x[:, 1] < dx)
         im = ax2.scatter(x[sl & (mt == 0), 0] * 100, x[sl & (mt == 0), 2] * 100, c=c[sl & (mt == 0)], cmap=cmap,
                          vmin=vmin, vmax=vmax, s=4, linewidths=0)
         ax2.scatter(x[sl & (mt == 1), 0] * 100, x[sl & (mt == 1), 2] * 100, c="white", s=6, linewidths=0)
@@ -111,7 +111,7 @@ def main():
             sp.set_color("0.5")
         ax2.set_xlabel("x [cm]", color="0.8")
         ax2.set_ylabel("z [cm]", color="0.8")
-        cb = fig.colorbar(im, ax=ax2, fraction=0.04, pad=0.02)
+        cb = fig.colorbar(im, cax=fig.add_axes((0.93, 0.1, 0.012, 0.78)))
         cb.set_label(a.quantity, color="0.8")
         cb.ax.tick_params(colors="0.8")
         fig.suptitle("Prater impact, res %d, t = %.2f us" % (s["res"], t * 1e6), color="white")
