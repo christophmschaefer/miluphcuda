@@ -91,14 +91,17 @@ res 10: 556668 + 515.
 
 ## Checks
 
-Crater profile h(r): annuli of width dx around the impact axis. In each annulus, `check.py` starts at the particle
+Crater profile h(r): annuli of width 2 dx around the impact axis (with width dx the central annulus holds only
+about four particle columns). In each annulus, `check.py` starts at the particle
 closest to the middle of the target and goes upwards as long as the gap to the next particle is below 2 dx; h is the
 last particle + dx/2. Ejecta and spall do not count. Projectile material that lines the crater counts as crater floor.
-- p = -h of the central annulus (r < dx);
+- p = -h of the central annulus (r < 2 dx);
 - D = 2 r where h(r) crosses z = 0, i.e. at the original surface, below the rim. For D, h of an annulus is taken at
-  its outer radius, since in the rising crater wall the highest particle of an annulus lies at its outer edge.
+  its outer radius, since in the rising crater wall the highest particle of an annulus lies at its outer edge;
+- for information, `check.py` also prints the diameter of the rim crest and the rim height.
 
-On a synthetic paraboloid crater (p = 1.31 cm, D = 2.63 cm, with rim and ejecta) at res 7 this gives D within 0.5 dx.
+On a synthetic paraboloid crater (p = 1.31 cm, D = 2.63 cm, with rim and ejecta) at res 7 this gives D within 0.1 dx and p 1.3 dx too small
+(the synthetic crater is lined with projectile material of about this thickness).
 
 | check    | criterion                                              |
 |----------|--------------------------------------------------------|

@@ -7,13 +7,13 @@ crater growth measured on flash x-radiographs as
     p/d = A - B exp(-(t/d)/tau)        penetration:  A = 2.07, B = 1.57, tau = 7.7 us/cm (std. deviation 0.08)
 with t/d in us/cm, i.e. final crater D = 4.14 d = 2.63 cm and p = 2.07 d = 1.31 cm.
 
-Crater profile h(r) (z = 0 is the original target surface, the run is in the centre-of-mass frame): annuli of width dx
-around the impact axis; in each annulus, start at the particle closest to the middle of the target and go upwards
-through the particles as long as the gap to the next one is below 2 dx; h is the last particle + dx/2. Ejecta and
-spall are thus not counted. Penetration p = -h of the central annulus (r < dx), diameter D = 2 r where h(r) crosses
+Crater profile h(r) (z = 0 is the original target surface, the run is in the centre-of-mass frame): annuli of width
+2 dx around the impact axis (with width dx the central annulus holds only about four particle columns); in each
+annulus, start at the particle closest to the middle of the target and go upwards through the particles as long as
+the gap to the next one is below 2 dx; h is the last particle + dx/2. Ejecta and spall are thus not counted. Penetration p = -h of the central annulus (r < 2 dx), diameter D = 2 r where h(r) crosses
 z = 0 (the original surface, i.e. below the rim); for D, h of an annulus is taken at its outer radius, since in the
 rising crater wall the highest particle of the annulus lies at its outer edge. Material of the projectile that lines
-the crater is counted as crater floor.
+the crater is counted as crater floor. For information, the diameter of the rim crest (highest point of h) is printed.
 
 Checks (PASS/FAIL), last output:
     finished     the run reached t_end
@@ -36,6 +36,7 @@ import h5py
 P_EXP = (2.07, 1.57, 7.7)    # A, B, tau [us/cm], Prater (1970), Table V, case 6
 D_EXP = (4.14, 3.14, 8.6)
 TOL = 0.20
+WBIN = 2       # width of the annuli in dx
 RUN = "run"
 
 
@@ -51,13 +52,13 @@ def read_setup(d):
     return s
 
 
-def profile(x, dx, rmax, zstart):
-    """h(r) in annuli of width dx, see the doc string"""
+def profile(x, dx, rmax, zstart, w):
+    """h(r) in annuli of width w, see the doc string"""
     r = np.hypot(x[:, 0], x[:, 1])
-    nb = int(rmax / dx)
-    rc = (np.arange(nb) + 0.5) * dx
+    nb = int(rmax / w)
+    rc = (np.arange(nb) + 0.5) * w
     h = np.full(nb, np.nan)
-    ib = (r / dx).astype(int)
+    ib = (r / w).astype(int)
     for i in range(nb):
         z = np.sort(x[ib == i, 2])
         if len(z) == 0:
@@ -81,7 +82,9 @@ def crater(rc, h):
                 break
         else:
             D = float("nan")    # crater reaches the side of the target
-    return p, D
+    i = int(np.nanargmax(h))
+    D_rim = 2 * rc[i] if h[i] > 0 else float("nan")
+    return p, D, D_rim
 
 
 def growth(t_over_d, A, B, tau):
@@ -97,18 +100,20 @@ def main():
         sys.exit(1)
     rmax = 0.5 * s["width"] - 2 * dx
     zstart = -0.5 * s["thickness"]
-    t, p, D = [], [], []
+    w = WBIN * dx
+    t, p, D, Dr = [], [], [], []
     for fn in fs:
         with h5py.File(fn, "r") as f:
             x = f["x"][...]
             mt = f["material_type"][...]
             ti = float(f["time"][0])
-        rc, h = profile(x[mt >= 0], dx, rmax, zstart)
-        pi, Di = crater(rc, h)
+        rc, h = profile(x[mt >= 0], dx, rmax, zstart, w)
+        pi, Di, Dri = crater(rc, h)
         t.append(ti)
         p.append(pi)
         D.append(Di)
-    t, p, D = np.array(t), np.array(p), np.array(D)
+        Dr.append(Dri)
+    t, p, D, Dr = np.array(t), np.array(p), np.array(D), np.array(Dr)
     tod = t * 1e6 / (d * 100)    # t/d in us/cm
 
     res = [("finished", t[-1] >= 0.999 * s["t_end"], "t = %.4g us, t_end = %.4g us" % (t[-1] * 1e6, s["t_end"] * 1e6))]
@@ -117,7 +122,8 @@ def main():
         res.append((name, ok, "%.3f, experiment %.2f (%+.1f %%), tolerance +-%d %%"
                     % (val, A, 100 * (val / A - 1), 100 * TOL)))
     print("prater_impact: res %d, dx = %.4g mm, %d outputs, last t = %.4g us" % (s["res"], dx * 1e3, len(fs), t[-1] * 1e6))
-    print("  final crater: p = %.3f cm, D = %.3f cm (experiment 1.31 cm, 2.63 cm)" % (p[-1] * 100, D[-1] * 100))
+    print("  final crater: p = %.3f cm, D = %.3f cm (experiment 1.31 cm, 2.63 cm), rim crest diameter %.3f cm, "
+          "rim height %.3f cm" % (p[-1] * 100, D[-1] * 100, Dr[-1] * 100, np.nanmax(h) * 100))
     for name, ok, msg in res:
         print("  %-9s %s  %s" % (name, "PASS" if ok else "FAIL", msg))
 
