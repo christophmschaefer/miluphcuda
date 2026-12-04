@@ -143,16 +143,48 @@ __global__ void BoundaryConditionsBeforeRHS(int *interactions)
 #if INTEGRATE_DENSITY
             p.drhodt[i] = 0;
 #endif
-        } else if( p.rho[i] < matDensityFloor[matId] ) {
-            p.rho[i] = matDensityFloor[matId];
+        } else {
+            if( p.rho[i] < matDensityFloor[matId] ) {
+                p.rho[i] = matDensityFloor[matId];
 #if INTEGRATE_DENSITY
-            p.drhodt[i] = 0.0;
+                p.drhodt[i] = 0.0;
 #endif
+            }
+            if( p.e[i] < matEnergyFloor[matId] ) {
+                p.e[i] = matEnergyFloor[matId];
+#if INTEGRATE_ENERGY
+                p.dedt[i] = 0.0;
+#endif
+            }
         }
     }
 #endif
 }
 
+
+// boundary conditions called after the integration step of rk2adaptive only
+__global__ void BoundaryConditionsBeforeIntegratorStep(int *interactions) 
+{
+    register int i, inc;
+    int matId, d, e;
+    double distance;
+    double ddistance;
+    inc = blockDim.x * gridDim.x;
+    for (i = threadIdx.x + blockIdx.x * blockDim.x; i < numParticles; i += inc) {
+        matId = p_rhs.materialId[i];
+        // unset all deactivation flags
+        p_rhs.deactivate_me_flag[i] = 0;
+#if 0 // deactivated, usually not wanted
+        // deactivate particles that have no interaction partners
+        if (p.noi[i] < 1 && matId != EOS_TYPE_IGNORE) {
+            p_rhs.materialId[i] = EOS_TYPE_IGNORE;
+#if DIM > 2
+            printf("DEBUG: Deactivating particle %d at position %e %e %e with speed %e %e %e and density %e and energy %e\n", i, p.x[i], p.y[i], p.z[i], p.vx[i], p.vy[i], p.vz[i], p.rho[i], p.e[i]);
+#endif
+        }
+#endif
+    }
+}
 
 
 // boundary conditions called after the integration step of rk2adaptive only
@@ -165,6 +197,15 @@ __global__ void BoundaryConditionsAfterIntegratorStep(int *interactions)
     inc = blockDim.x * gridDim.x;
     for (i = threadIdx.x + blockIdx.x * blockDim.x; i < numParticles; i += inc) {
         matId = p_rhs.materialId[i];
+#if 0 // deactivated, usually not wanted
+        // deactivate particles that have no interaction partners
+        if (p.noi[i] < 1 && matId != EOS_TYPE_IGNORE) {
+            p_rhs.materialId[i] = EOS_TYPE_IGNORE;
+#if DIM > 2
+            printf("DEBUG: Deactivating particle %d at position %e %e %e with speed %e %e %e and density %e and energy %e\n", i, p.x[i], p.y[i], p.z[i], p.vx[i], p.vy[i], p.vz[i], p.rho[i], p.e[i]);
+#endif
+        }
+#endif
     }
 }
 
@@ -190,7 +231,6 @@ __global__ void BoundaryConditionsAfterRHS(int *interactions)
             p.vx[i] = p.dxdt[i] = 5e-3;
             p.vy[i] = p.dydt[i] = 0.0;
         }
-
 
         if (matId == EOS_TYPE_IGNORE) {
             p.ax[i] = 0;
@@ -227,11 +267,20 @@ __global__ void BoundaryConditionsAfterRHS(int *interactions)
         p.ax[i] -= 1.327474512e+20 * p.x[i] / distance;
         p.ay[i] -= 1.327474512e+20 * p.y[i] / distance;
 #endif
-            
-//        p.az[i] -= 9.81;
+
+        // feel the Earth!
+#if 0
+        if (p.y[i] < 0.0) {
+            p.vy[i] = 0.0;
+            p.ay[i] = 0.0;
+        } else {
+            p.ay[i] -= 9.81;
+        }
+#endif
+
+        // do not fall below y = 0.0
 
         /* let's stick to the ground */
-
 #if 0
         if (p.z[i] <= 1e-3) {
             p.ax[i] = 0;
@@ -270,11 +319,19 @@ __global__ void BoundaryConditionsAfterRHS(int *interactions)
 #if INTEGRATE_DENSITY
             p.drhodt[i] = 0;
 #endif
-        } else if( p.rho[i] < matDensityFloor[matId] ) {
-            p.rho[i] = matDensityFloor[matId];
+        } else {
+            if( p.rho[i] < matDensityFloor[matId] ) {
+                p.rho[i] = matDensityFloor[matId];
 #if INTEGRATE_DENSITY
-            p.drhodt[i] = 0.0;
+                p.drhodt[i] = 0.0;
 #endif
+            }
+            if( p.e[i] < matEnergyFloor[matId] ) {
+                p.e[i] = matEnergyFloor[matId];
+#if INTEGRATE_ENERGY
+                p.dedt[i] = 0.0;
+#endif
+            }
         }
     }
 #endif
@@ -325,6 +382,9 @@ __global__ void setQuantitiesGhostParticles()
         p.p[i] = p.p[pidx];
         p.e[i] = p.e[pidx];
         p.rho[i] = p.rho[pidx];
+#if INVISCID_SPH
+        p.av_alpha[i] = p.av_alpha[pidx];
+#endif
 #if SOLID
         /* set deviatoric stress tensor depending on boundary type */
         if (idx > 0) { /* NO_SLIP_BOUNDARY */ 
@@ -617,6 +677,7 @@ __global__ void BoundaryForce(int *interactions)
 {
 #if 0
 #warning: brushes on
+	register int64_t interactions_index;
     register int i, inc;
     int matId, d, e, matIdj;
     int k, j, numInteractions;
@@ -636,7 +697,8 @@ __global__ void BoundaryForce(int *interactions)
             numInteractions = p.noi[i];
             for (k = 0; k < numInteractions; k++) {
             // the interaction partner
-                j = interactions[i * MAX_NUM_INTERACTIONS + k];
+                interactions_index = (int64_t)i * MAX_NUM_INTERACTIONS + k;
+                j = interactions[interactions_index];
 
                 // check if interaction partner is boundary_particle and if not, continue
                 matIdj = p_rhs.materialId[j];
