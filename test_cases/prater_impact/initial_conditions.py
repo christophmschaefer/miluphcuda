@@ -47,13 +47,13 @@ def lattice(n, dx):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--res", type=float, default=7,
-                    help="particles per projectile diameter (dx = d/res), e.g. 6.35 for dx = 1 mm as in Schaefer et al. 2016")
-    ap.add_argument("--width", type=float, default=0.06, help="lateral size L of the target [m]")
-    ap.add_argument("--thickness", type=float, default=0.04, help="thickness H of the target [m]")
+    ap.add_argument("--res", type=float, default=6.35,
+                    help="particles per projectile diameter (dx = d/res); 6.35: dx = 1 mm as in Schaefer et al. 2016")
+    ap.add_argument("--width", type=float, default=0.10, help="lateral size L of the target [m]")
+    ap.add_argument("--thickness", type=float, default=0.05, help="thickness H of the target [m]")
     ap.add_argument("--speed", type=float, default=V_IMP, help="impact speed [m/s]")
     ap.add_argument("--yield-stress", type=float, default=276e6, help="von Mises yield stress [Pa]")
-    ap.add_argument("--sml-factor", type=float, default=2.1, help="sml = factor dx (radius of the kernel support)")
+    ap.add_argument("--sml-factor", type=float, default=2.3, help="sml = factor dx (radius of the kernel support)")
     ap.add_argument("--jitter", type=float, default=0.1,
                     help="random displacement of the projectile lattice, uniform in +-jitter dx per coordinate")
     ap.add_argument("--seed", type=int, default=1)

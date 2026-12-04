@@ -26,8 +26,8 @@ Checks (PASS/FAIL), last output:
 The tolerance is that of the codes in Pierazzo et al. (2008), which differ from the experiments by 10-20 %.
 Writes prater_impact.png (crater growth and final profile) and exits with status 1 if a check fails.
 
-Reference values of miluphcuda (rk2_adaptive, cubic spline, res 7): still to be added after the first run on the
-cluster.
+Reference values of miluphcuda (cms_devel, Dec 2026, defaults: kdk, res 6.35, target 10 x 10 x 5 cm, sml 2.3 dx):
+p/d = 2.207 (+6.6 %), D/d = 3.978 (-3.9 %).
 """
 import glob
 import math

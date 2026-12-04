@@ -49,18 +49,20 @@ They also used Y0 = 100 MPa and alpha = 0.5, beta = 0.
 ## Set-up
 
 `initial_conditions.py`:
-- 3D, simple cubic lattice, dx = d/res, default res = 7: dx = 0.907 mm, 191664 target and 179 projectile particles.
-- Target: box of 6 cm x 6 cm x 4 cm (lateral size and thickness about 2.3 and 3 crater diameters), surface at z = 0.
-- Projectile: complete lattice shells around its centre whose volume N dx^3 is closest to the sphere volume (179 dx^3 =
-  0.997 V at res 7), masses scaled to the sphere mass 0.362 g. The lattice of the projectile is shifted at random by up
+- 3D, simple cubic lattice, dx = d/res, default res = 6.35: dx = 1 mm, 500000 target and 136 projectile particles, as
+  in Schaefer et al. (2016).
+- Target: box of 10 cm x 10 cm x 5 cm (lateral size about 4 crater diameters), surface at z = 0. With 6 cm x 6 cm x 4 cm
+  (res 7) the crater came out much too narrow (D/d = 2.6), see below.
+- Projectile: complete lattice shells around its centre whose volume N dx^3 is closest to the sphere volume (136 dx^3 =
+  1.014 V at res 6.35), masses scaled to the sphere mass 0.362 g. The lattice of the projectile is shifted at random by up
   to 0.1 dx per coordinate (`--jitter`, `--seed`), so that its particles do not start exactly above the columns of
   the target. Its surface touches the target surface at t = 0.
-- Centre-of-mass frame: projectile -6993.6 m/s, target +6.4 m/s, so that the target does not drift and z = 0 remains
+- Centre-of-mass frame: projectile -6998.1 m/s, target +1.9 m/s, so that the target does not drift and z = 0 remains
   the original surface.
 - Material (both bodies, materials 0 and 1): Tillotson eos of aluminium (Melosh 1989, as in
   `material-config/material_data/aluminum.till.cfg`), shear modulus 26.9 GPa, von Mises yield stress 276 MPa
   (`--yield-stress`). No damage, no thermal softening, no work hardening.
-- sml = 2.1 dx (`--sml-factor`), constant, cubic spline kernel.
+- sml = 2.3 dx (`--sml-factor`), constant, cubic spline kernel.
 - Artificial viscosity alpha = 1, beta = 2 (`--av-alpha`, `--av-beta`).
 - End time 60 us, 60 outputs (`--t-end`, `--nout`).
 
@@ -76,7 +78,7 @@ Particle file `impact.0000` (19 columns): x y z vx vy vz m rho e material Sxx Sx
 
 ```
 CUDA_DIR=/usr/local/cuda-12.8 GPU_ARCH=-arch=sm_80 ./build.sh     # or: ./build.sh /path/to/miluphcuda
-./run.sh                                                         # RES=10, INTEGRATOR=kdk, GPU=1 to change
+./run.sh                                                         # RES=10, INTEGRATOR=rk2_adaptive, Q=1e-5, GPU=1
 ./run.sh --yield-stress 100e6 --av-alpha 0.5 --av-beta 0         # set-up of Schaefer et al. (2016)
 ```
 
@@ -88,8 +90,7 @@ CUDA_DIR=/usr/local/cuda-12.8 GPU_ARCH=-arch=sm_80 ./build.sh     # or: ./build.
 - plots `prater_impact.png` (crater growth with the fits of Prater, and the final crater profile);
 - exits with status 1 if a check fails.
 
-Particle numbers for other resolutions (target + projectile): res 6: 123462 + 123, res 8: 288800 + 257,
-res 10: 556668 + 515.
+Particle numbers for higher resolutions (target + projectile): res 8: 1000188 + 257, res 10: 1947271 + 515.
 
 ## Checks
 
@@ -118,22 +119,29 @@ of about this thickness).
 The tolerance is that of the codes in Pierazzo et al. (2008), which differ from the experiments by 10 to 20 % and
 mostly underestimate the crater radius.
 
-Reference values of miluphcuda: still to be added after the first runs (res 7 and 10, rk2_adaptive and kdk).
+Reference values of miluphcuda (`cms_devel`, December 2026), t = 60 us:
+
+| set-up                                              | integrator   | p/d            | D/d             |
+|-----------------------------------------------------|--------------|----------------|-----------------|
+| defaults: res 6.35, 10 x 10 x 5 cm, sml 2.3 dx      | kdk          | 2.207 (+6.6 %) | 3.978 (-3.9 %)  |
+| res 7, 6 x 6 x 4 cm, sml 2.1 dx                     | kdk          | 2.194 (+6.0 %) | 2.605 (-37 %), measured with D from h(r) = 0 |
+
+The second run had a steep, thin ejecta curtain on the rim and a crater much narrower than in the experiment. Which
+of target size, sml and dx causes the difference is not yet clear.
+With `-Q 1e-5` rk2_adaptive limited the time step to a few 1e-11 s soon after contact; with `-Q 1e-4` (now the
+default) to about 2e-9 s. Even so it is much slower than kdk here.
 
 ## Set-up of Schaefer et al. (2016)
 
-The input files of 2015 (`alloy6061_3D.py`, `material.cfg`) had:
+The defaults follow the input files of 2015 (`alloy6061_3D.py`, `material.cfg`), which had:
 - projectile diameter 6.35 mm (the paper says radius by mistake), 136 particles on a cubic lattice with 1 mm spacing,
   4 mm above the target, lab frame, same material ID as the target;
 - target 10 cm x 10 cm x 5 cm, cubic lattice with dx = 1 mm, i.e. 500000 particles;
 - sml = 2.3 mm (2.3 dx), shear modulus 26 GPa, yield stress 276 MPa, alpha = 1, beta = 2 (the paper says Y0 = 100 MPa
   and alpha = 0.5, beta = 0), Tillotson as here.
 
-Closest set-up with this test:
-
-```
-RES=6.35 ./run.sh --width 0.1 --thickness 0.05 --sml-factor 2.3
-```
+This test differs only in the start (projectile touching the target, centre-of-mass frame, own material ID) and in
+the shear modulus (26.9 GPa).
 
 ## Notes
 
