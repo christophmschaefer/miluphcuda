@@ -65,7 +65,8 @@ They also used Y0 = 100 MPa and alpha = 0.5, beta = 0.
   (`--yield-stress`). No damage, no thermal softening, no work hardening.
 - sml = 2.3 dx (`--sml-factor`), constant, cubic spline kernel.
 - Artificial viscosity alpha = 1, beta = 2 (`--av-alpha`, `--av-beta`).
-- End time 60 us, 60 outputs (`--t-end`, `--nout`).
+- End time 100 us, 100 outputs (`--t-end`, `--nout`), as in the figure of the
+  Prater test in Schaefer et al. (2016).
 
 Settings in `parameter.h` (differences to `include/parameter.h`):
 - `VON_MISES_PLASTICITY 1`, `COLLINS_PLASTICITY_SIMPLE 0`;
@@ -120,7 +121,7 @@ of about this thickness).
 The tolerance is that of the codes in Pierazzo et al. (2008), which differ from the experiments by 10 to 20 % and
 mostly underestimate the crater radius.
 
-Reference values of miluphcuda (`cms_devel`, December 2026), t = 60 us:
+Reference values of miluphcuda (`cms_devel`, December 2026), t = 60 us (before the change to 100 us):
 
 | set-up                                              | integrator   | p/d            | D/d             |
 |-----------------------------------------------------|--------------|----------------|-----------------|

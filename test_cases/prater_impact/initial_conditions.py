@@ -58,8 +58,8 @@ def main():
     ap.add_argument("--jitter", type=float, default=0.1,
                     help="random displacement of the projectile lattice, uniform in +-jitter dx per coordinate")
     ap.add_argument("--seed", type=int, default=1)
-    ap.add_argument("--t-end", type=float, default=60e-6, help="end time [s]")
-    ap.add_argument("--nout", type=int, default=60, help="number of outputs")
+    ap.add_argument("--t-end", type=float, default=100e-6, help="end time [s]")
+    ap.add_argument("--nout", type=int, default=100, help="number of outputs")
     ap.add_argument("--av-alpha", type=float, default=1.0)
     ap.add_argument("--av-beta", type=float, default=2.0)
     ap.add_argument("--outdir", default=".")
