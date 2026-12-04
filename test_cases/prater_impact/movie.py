@@ -4,7 +4,8 @@ Movie of test_cases/prater_impact (run/impact.NNNN.h5), two panels per frame:
     left   3D cutaway of the half y >= 0, seen obliquely from the cut: the cut face (0 <= y < 2 dx), the top surface
            with rim and crater wall (particles less than 3 dx below the free surface of their column, approximately)
            and everything above z = 0
-    right  x-z slice 0 <= y < dx (one lattice layer, the target layers lie at y = +-dx/2)
+    right  x-z slice |y - y0| < dx/2, y0 the lattice layer of the target closest to y = 0 in the first output
+           (the layers lie at y = 0 or y = +-dx/2, depending on res)
 Target coloured by density, diverging around rho0 (compression red, expansion blue, undisturbed light grey, range
 --rho-range), or by --quantity (plasma, 1st to 99th percentile of the last output); projectile material in green.
 Frames are piped to ffmpeg (H.264, yuv420p). Needs h5py, matplotlib, ffmpeg.
@@ -58,6 +59,9 @@ def main():
     fs = sorted(glob.glob(os.path.join(a.rundir, "impact.[0-9][0-9][0-9][0-9].h5")))[::a.every]
     if not fs:
         raise SystemExit("no output in %s/" % a.rundir)
+    with h5py.File(fs[0], "r") as f:
+        y = f["x"][:, 1]
+    y0 = y[np.argmin(np.abs(y))]
     with h5py.File(fs[-1], "r") as f:
         q = f[a.quantity][...]
     if a.quantity == "rho":
@@ -110,7 +114,7 @@ def main():
         ax.set_axis_off()
 
         ax2 = fig.add_axes((0.56, 0.1, 0.36, 0.78), facecolor="black")
-        sl = (x[:, 1] >= 0) & (x[:, 1] < dx)
+        sl = np.abs(x[:, 1] - y0) < 0.5 * dx
         im = ax2.scatter(x[sl & (mt == 0), 0] * 100, x[sl & (mt == 0), 2] * 100, c=c[sl & (mt == 0)], cmap=cmap,
                          norm=norm, s=5, linewidths=0)
         ax2.scatter(x[sl & (mt == 1), 0] * 100, x[sl & (mt == 1), 2] * 100, c=PROJ, s=8, linewidths=0)
