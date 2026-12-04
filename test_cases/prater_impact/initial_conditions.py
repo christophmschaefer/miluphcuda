@@ -14,10 +14,10 @@ Writes into the current directory (or --outdir):
 Geometry (z up): the target is a box |x|, |y| <= L/2, -H <= z <= 0, on a simple cubic lattice with spacing
 dx = d/res; the original target surface is z = 0. The projectile is a sphere of diameter d cut from a simple cubic
 lattice of the same spacing (the complete shells around the centre whose volume N dx^3 is closest to that of the
-sphere) on the axis; the target lattice is shifted laterally (by 0 or dx/2) so that the columns of the projectile
-lie midway between the columns of the target. The projectile is displaced at random by up to +-jitter dx per
-coordinate and placed so that its lowest particle lies dx above the top layer of
-the target, i.e. the two surfaces touch at t = 0. The masses of the projectile particles are scaled so that the
+sphere) on the axis; the target lattice is shifted laterally so that the columns of the projectile are offset by
+--offset dx from the columns of the target (default 0.5 0.5: midway between them). The projectile is displaced at
+random by up to +-jitter dx per coordinate and placed so that its lowest particle lies dx above the top layer of the
+target, i.e. the two surfaces touch at t = 0. The masses of the projectile particles are scaled so that the
 projectile has the mass of the sphere, rho0 pi d^3/6.
 
 Frame: centre of mass. The projectile moves with -v_imp M_t/(M_t + M_p) e_z, the target with +v_imp M_p/(M_t + M_p)
@@ -57,6 +57,9 @@ def main():
     ap.add_argument("--sml-factor", type=float, default=2.3, help="sml = factor dx (radius of the kernel support)")
     ap.add_argument("--jitter", type=float, default=0.1,
                     help="random displacement of the projectile lattice, uniform in +-jitter dx per coordinate")
+    ap.add_argument("--offset", type=float, nargs=2, default=(0.5, 0.5), metavar=("FX", "FY"),
+                    help="lateral offset of the projectile columns from the target columns in dx (0 0: head-on; "
+                         "the input of 2015 had 0.825 0.825)")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--t-end", type=float, default=100e-6, help="end time [s]")
     ap.add_argument("--nout", type=int, default=100, help="number of outputs")
@@ -96,9 +99,9 @@ def main():
             if best is None or abs(k - nideal) < abs(best[0] - nideal):
                 best = (k, xs[r2 <= q])
     xp = best[1].copy()
-    # shift the target laterally (by 0 or dx/2) so that the columns of the projectile, centred on the axis, lie
-    # midway between the columns of the target (no head-on collisions of columns); then the jitter
-    sh = np.mod(xp[0, :2] + 0.5 * dx - xt[0, :2], dx)
+    # shift the target laterally so that the columns of the projectile, centred on the axis, are offset by
+    # --offset dx from the columns of the target (default 0.5 0.5: midway, no head-on collisions); then the jitter
+    sh = np.mod(xp[0, :2] - np.array(a.offset) * dx - xt[0, :2], dx)
     sh[sh > 0.5 * dx + 1e-12 * dx] -= dx
     xt[:, :2] += sh
     xp += rng.uniform(-a.jitter * dx, a.jitter * dx, size=3)
@@ -152,7 +155,7 @@ def main():
                  yield_stress=a.yield_stress, rho0=RHO0, n_target=len(xt), n_projectile=len(xp), n=N,
                  mass_projectile=mass_p, mass_target=M_t, v_projectile=v_p, v_target=v_t,
                  t_end=a.t_end, nout=a.nout, dt_out=a.t_end / a.nout, av_alpha=a.av_alpha, av_beta=a.av_beta,
-                 seed=a.seed, jitter=a.jitter)
+                 seed=a.seed, jitter=a.jitter, offset_x=a.offset[0], offset_y=a.offset[1])
     with open(os.path.join(a.outdir, "setup.txt"), "w") as f:
         for k, val in setup.items():
             f.write("%s = %s\n" % (k, repr(val) if isinstance(val, float) else val))
