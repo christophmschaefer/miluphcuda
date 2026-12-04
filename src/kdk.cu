@@ -36,6 +36,27 @@
  * The derivatives of the end of a step are those of the start of the next step (first same as last), so one
  * rhs per step remains. For the second kick, the derivatives of the start of the step are copied to kdk_old,
  * which holds only these arrays. Positions are changed only by the drift.
+ *
+ * Limitation of kdk: the prediction and the kicks above are exact for quantities whose rates depend on the positions
+ * only. The deviatoric stress and an integrated density have rates that depend on the velocities and act back on
+ * the accelerations: for an elastic or acoustic wave, dv/dt = -w S, dS/dt = w v, the scheme amplifies the amplitude
+ * by |R| = 1.000026, 1.00043, 1.009, 1.52 per step for w dt = 0.1, 0.2, 0.4, 1.0 (eigenvalues of the step), and only
+ * a sufficiently large artificial viscosity keeps the shortest waves damped. With INVISCID_SPH, a granular column
+ * (test_cases/granular_collapse) kept creeping far below its angle of friction, and a deposit at rest started to
+ * flow again. Hence kdk_solid for SOLID and INTEGRATE_DENSITY (miluph.cu selects it for -I kdk).
+ *
+ * kdk_solid: kick-drift-kick with two rhs per step, the integrated quantities Q (deviatoric stress, density, energy,
+ * smoothing length, damage, distention, alpha of INVISCID_SPH, ...) are treated like positions:
+ *     v^{n+1/2} = v^n + dt/2 a^n,  x^{n+1/2} = x^n + dt/2 v^{n+1/2},
+ *     rhs at (x^{n+1/2}, v^{n+1/2}, Q^n) for the rates dQ/dt, centred in positions and velocities,
+ *     Q^{n+1} = Q^n + dt dQ/dt,  x^{n+1} = x^{n+1/2} + dt/2 v^{n+1/2},
+ *     rhs at (x^{n+1}, v* = v^{n+1/2} + dt/2 a^n, Q^{n+1}) for a^{n+1}, with v* (approximately v^{n+1}) only in the
+ *     velocity dependent forces (artificial viscosity),
+ *     v^{n+1} = v^{n+1/2} + dt/2 a^{n+1}.
+ * For the wave above the step is neutral, |R| = 1 for w dt < 2, and dissipative with damping. The second rhs works
+ * on the final state: the plasticity models, the damage limit and the return mapping of alpha act on Q^{n+1}
+ * itself, no later kick changes it. The accelerations of the second rhs start the next step. Positions and
+ * velocities are integrated as with kdk, so the conservation of the angular momentum is the same.
  */
 
 #include "kdk.h"
@@ -243,6 +264,181 @@ __global__ void kdkKick(void)
 }
 
 
+/* kdk_solid, start of the step: kick v^{n+1/2} = v^n + dt/2 a^n and first half of the drift, x^{n+1/2} */
+__global__ void kdkSolidKickDrift(void)
+{
+    int i;
+#if XSPH
+    int matId;
+#endif
+
+#if GRAVITATING_POINT_MASSES
+    for (i = threadIdx.x + blockIdx.x * blockDim.x; i < numPointmasses; i += blockDim.x * gridDim.x) {
+        pointmass.vx[i] += 0.5 * dt * pointmass.ax[i];
+        pointmass.x[i] += 0.5 * dt * pointmass.vx[i];
+# if DIM > 1
+        pointmass.vy[i] += 0.5 * dt * pointmass.ay[i];
+        pointmass.y[i] += 0.5 * dt * pointmass.vy[i];
+# endif
+# if DIM > 2
+        pointmass.vz[i] += 0.5 * dt * pointmass.az[i];
+        pointmass.z[i] += 0.5 * dt * pointmass.vz[i];
+# endif
+    }
+#endif
+
+    for (i = threadIdx.x + blockIdx.x * blockDim.x; i < numParticles; i += blockDim.x * gridDim.x) {
+        p.vx[i] += 0.5 * dt * p.ax[i];
+        p.x[i] += 0.5 * dt * p.vx[i];
+#if DIM > 1
+        p.vy[i] += 0.5 * dt * p.ay[i];
+        p.y[i] += 0.5 * dt * p.vy[i];
+#endif
+#if DIM > 2
+        p.vz[i] += 0.5 * dt * p.az[i];
+        p.z[i] += 0.5 * dt * p.vz[i];
+#endif
+#if XSPH
+        /* XSPH correction of the last rhs, half of the dt/2 xsph of kdkKickDriftPredict() */
+        matId = p_rhs.materialId[i];
+        if (matId != EOS_TYPE_IGNORE && !(matId >= 0 && matEOS[matId] == EOS_TYPE_IGNORE)) {
+            p.x[i] += 0.25 * dt * p.xsphvx[i];
+# if DIM > 1
+            p.y[i] += 0.25 * dt * p.xsphvy[i];
+# endif
+# if DIM > 2
+            p.z[i] += 0.25 * dt * p.xsphvz[i];
+# endif
+        }
+#endif
+    }
+}
+
+
+
+/* kdk_solid, between the two rhs: with the rates of the rhs at (x^{n+1/2}, v^{n+1/2}, Q^n) the state update
+   Q^{n+1} = Q^n + dt dQ/dt, the second half of the drift, x^{n+1}, and the velocity v* = v^{n+1/2} + dt/2 a^n for
+   the rhs at the end of the step, with a^n in kdk_old */
+__global__ void kdkSolidUpdate(void)
+{
+    int i;
+#if SOLID
+    int k;
+#endif
+#if XSPH
+    int matId;
+#endif
+
+#if GRAVITATING_POINT_MASSES
+    for (i = threadIdx.x + blockIdx.x * blockDim.x; i < numPointmasses; i += blockDim.x * gridDim.x) {
+        pointmass.x[i] += 0.5 * dt * pointmass.vx[i];
+        pointmass.vx[i] += 0.5 * dt * kdk_old_pointmass.ax[i];
+# if DIM > 1
+        pointmass.y[i] += 0.5 * dt * pointmass.vy[i];
+        pointmass.vy[i] += 0.5 * dt * kdk_old_pointmass.ay[i];
+# endif
+# if DIM > 2
+        pointmass.z[i] += 0.5 * dt * pointmass.vz[i];
+        pointmass.vz[i] += 0.5 * dt * kdk_old_pointmass.az[i];
+# endif
+    }
+#endif
+
+    for (i = threadIdx.x + blockIdx.x * blockDim.x; i < numParticles; i += blockDim.x * gridDim.x) {
+        /* second half of the drift with v^{n+1/2}, then v* */
+        p.x[i] += 0.5 * dt * p.vx[i];
+        p.vx[i] += 0.5 * dt * kdk_old.ax[i];
+#if DIM > 1
+        p.y[i] += 0.5 * dt * p.vy[i];
+        p.vy[i] += 0.5 * dt * kdk_old.ay[i];
+#endif
+#if DIM > 2
+        p.z[i] += 0.5 * dt * p.vz[i];
+        p.vz[i] += 0.5 * dt * kdk_old.az[i];
+#endif
+#if XSPH
+        matId = p_rhs.materialId[i];
+        if (matId != EOS_TYPE_IGNORE && !(matId >= 0 && matEOS[matId] == EOS_TYPE_IGNORE)) {
+            p.x[i] += 0.25 * dt * p.xsphvx[i];
+# if DIM > 1
+            p.y[i] += 0.25 * dt * p.xsphvy[i];
+# endif
+# if DIM > 2
+            p.z[i] += 0.25 * dt * p.xsphvz[i];
+# endif
+        }
+#endif
+
+        /* Q^{n+1} = Q^n + dt dQ/dt, the same quantities as in kdkKickDriftPredict() */
+#if INTEGRATE_DENSITY
+        p.rho[i] += dt * p.drhodt[i];
+#endif
+#if INTEGRATE_ENERGY
+        p.e[i] += dt * p.dedt[i];
+#endif
+#if INTEGRATE_SML
+        p.h[i] += dt * p.dhdt[i];
+#endif
+#if PALPHA_POROSITY
+        p.alpha_jutzi[i] += dt * p.dalphadt[i];
+#endif
+#if FRAGMENTATION
+        p.d[i] += dt * p.dddt[i];
+# if PALPHA_POROSITY
+        p.damage_porjutzi[i] += dt * p.ddamage_porjutzidt[i];
+# endif
+#endif
+#if JC_PLASTICITY
+        p.T[i] += dt * p.dTdt[i];
+#endif
+#if INVISCID_SPH
+        p.av_alpha[i] += dt * p.dav_alphadt[i];
+#endif
+#if EPSALPHA_POROSITY
+        p.alpha_epspor[i] += dt * p.dalpha_epspordt[i];
+        p.epsilon_v[i] += dt * p.depsilon_vdt[i];
+#endif
+#if SOLID
+        for (k = 0; k < DIM*DIM; k++) {
+            p.S[i*DIM*DIM + k] += dt * p.dSdt[i*DIM*DIM + k];
+        }
+        p.ep[i] += dt * p.edotp[i];
+        p.eps_tot[i] += dt * p.deps_totdt[i];
+#endif
+    }
+}
+
+
+
+/* kdk_solid, end of the step: v^{n+1} = v^{n+1/2} + dt/2 a^{n+1} = v* + dt/2 (a^{n+1} - a^n) */
+__global__ void kdkSolidKick(void)
+{
+    int i;
+
+#if GRAVITATING_POINT_MASSES
+    for (i = threadIdx.x + blockIdx.x * blockDim.x; i < numPointmasses; i += blockDim.x * gridDim.x) {
+        pointmass.vx[i] += 0.5 * dt * (pointmass.ax[i] - kdk_old_pointmass.ax[i]);
+# if DIM > 1
+        pointmass.vy[i] += 0.5 * dt * (pointmass.ay[i] - kdk_old_pointmass.ay[i]);
+# endif
+# if DIM > 2
+        pointmass.vz[i] += 0.5 * dt * (pointmass.az[i] - kdk_old_pointmass.az[i]);
+# endif
+    }
+#endif
+
+    for (i = threadIdx.x + blockIdx.x * blockDim.x; i < numParticles; i += blockDim.x * gridDim.x) {
+        p.vx[i] += 0.5 * dt * (p.ax[i] - kdk_old.ax[i]);
+#if DIM > 1
+        p.vy[i] += 0.5 * dt * (p.ay[i] - kdk_old.ay[i]);
+#endif
+#if DIM > 2
+        p.vz[i] += 0.5 * dt * (p.az[i] - kdk_old.az[i]);
+#endif
+    }
+}
+
+
 
 /* time step limits from the derivatives of the current state, one result per block and limit in limitsPerBlock */
 __global__ void kdkLimitTimestep(double *limitsPerBlock)
@@ -353,8 +549,9 @@ enum {
 };
 
 /* allocates, fills (from p_device and pointmass_device) or frees the arrays of kdk_old_device and
-   kdk_old_pointmass_device. The list has to contain exactly the derivatives used by kdkKick(). */
-static void kdk_old_arrays(int op)
+   kdk_old_pointmass_device. The list has to contain exactly the derivatives used by kdkKick(); with rates FALSE
+   only the accelerations, used by kdkSolidUpdate() and kdkSolidKick(). op has to use the same rates throughout. */
+static void kdk_old_arrays(int op, int rates)
 {
 #define KDK_OLD_ARRAY(dst, src, field, size) \
     do { \
@@ -377,39 +574,41 @@ static void kdk_old_arrays(int op)
 #if DIM > 2
     KDK_OLD(az, memorySizeForParticles);
 #endif
+    if (rates) {
 #if INTEGRATE_DENSITY
-    KDK_OLD(drhodt, memorySizeForParticles);
+        KDK_OLD(drhodt, memorySizeForParticles);
 #endif
 #if INTEGRATE_ENERGY
-    KDK_OLD(dedt, memorySizeForParticles);
+        KDK_OLD(dedt, memorySizeForParticles);
 #endif
 #if INTEGRATE_SML
-    KDK_OLD(dhdt, memorySizeForParticles);
+        KDK_OLD(dhdt, memorySizeForParticles);
 #endif
 #if PALPHA_POROSITY
-    KDK_OLD(dalphadt, memorySizeForParticles);
+        KDK_OLD(dalphadt, memorySizeForParticles);
 #endif
 #if FRAGMENTATION
-    KDK_OLD(dddt, memorySizeForParticles);
+        KDK_OLD(dddt, memorySizeForParticles);
 # if PALPHA_POROSITY
-    KDK_OLD(ddamage_porjutzidt, memorySizeForParticles);
+        KDK_OLD(ddamage_porjutzidt, memorySizeForParticles);
 # endif
 #endif
 #if JC_PLASTICITY
-    KDK_OLD(dTdt, memorySizeForParticles);
+        KDK_OLD(dTdt, memorySizeForParticles);
 #endif
 #if INVISCID_SPH
-    KDK_OLD(dav_alphadt, memorySizeForParticles);
+        KDK_OLD(dav_alphadt, memorySizeForParticles);
 #endif
 #if EPSALPHA_POROSITY
-    KDK_OLD(dalpha_epspordt, memorySizeForParticles);
-    KDK_OLD(depsilon_vdt, memorySizeForParticles);
+        KDK_OLD(dalpha_epspordt, memorySizeForParticles);
+        KDK_OLD(depsilon_vdt, memorySizeForParticles);
 #endif
 #if SOLID
-    KDK_OLD(dSdt, memorySizeForStress);
-    KDK_OLD(edotp, memorySizeForParticles);
-    KDK_OLD(deps_totdt, memorySizeForParticles);
+        KDK_OLD(dSdt, memorySizeForStress);
+        KDK_OLD(edotp, memorySizeForParticles);
+        KDK_OLD(deps_totdt, memorySizeForParticles);
 #endif
+    }
 
 #if GRAVITATING_POINT_MASSES
 # define KDK_OLD_PM(field) KDK_OLD_ARRAY(kdk_old_pointmass_device, pointmass_device, field, memorySizeForPointmasses)
@@ -482,7 +681,7 @@ void kdk(void)
     assert(limitsPerBlock != NULL);
 
     /* memory for the derivatives at the start of a step */
-    kdk_old_arrays(KDK_OLD_ALLOCATE);
+    kdk_old_arrays(KDK_OLD_ALLOCATE, TRUE);
 
     /* the rhs is always evaluated on p_device */
     cudaVerify(cudaMemcpyToSymbol(p, &p_device, sizeof(struct Particle)));
@@ -555,7 +754,7 @@ void kdk(void)
             cudaVerify(cudaMemcpyToSymbol(dt, &dt_host, sizeof(double)));
 
             /* first kick, drift, and prediction of the end of the step */
-            kdk_old_arrays(KDK_OLD_COPY);
+            kdk_old_arrays(KDK_OLD_COPY, TRUE);
             cudaVerifyKernel((kdkKickDriftPredict<<<numberOfMultiprocessors * 4, NUM_THREADS_KDK_INTEGRATOR>>>()));
             cudaVerify(cudaDeviceSynchronize());
 
@@ -605,7 +804,166 @@ void kdk(void)
         copyToHostAndWriteToFile(timestep, lastTimestep);
     }
 
-    kdk_old_arrays(KDK_OLD_FREE);
+    kdk_old_arrays(KDK_OLD_FREE, TRUE);
+    cudaVerify(cudaFree(limitsPerBlock_d));
+    free(limitsPerBlock);
+}
+
+
+
+void kdk_solid(void)
+{
+    int lastTimestep = startTimestep + numberOfTimesteps;
+    int timestep;
+    int limit;
+    int first_step = TRUE;
+    unsigned int nsteps = 0, nsteps_total = 0;
+    double endTime = startTime;
+    double dt_upper;
+    double substep_currentTime;
+    double *limitsPerBlock_d, *limitsPerBlock;
+
+    assert(param.maxtimestep > 0.0);
+
+    cudaVerify(cudaMalloc((void**)&limitsPerBlock_d, numberOfMultiprocessors * KDK_NUM_LIMITS * sizeof(double)));
+    limitsPerBlock = (double *) malloc(numberOfMultiprocessors * KDK_NUM_LIMITS * sizeof(double));
+    assert(limitsPerBlock != NULL);
+
+    /* memory for the accelerations at the start of a step */
+    kdk_old_arrays(KDK_OLD_ALLOCATE, FALSE);
+
+    /* the rhs is always evaluated on p_device */
+    cudaVerify(cudaMemcpyToSymbol(p, &p_device, sizeof(struct Particle)));
+#if GRAVITATING_POINT_MASSES
+    cudaVerify(cudaMemcpyToSymbol(pointmass, &pointmass_device, sizeof(struct Pointmass)));
+#endif
+
+    currentTime = startTime;
+    cudaVerify(cudaMemcpyToSymbol(currentTimeD, &currentTime, sizeof(double)));
+    substep_currentTime = currentTime;
+    cudaVerify(cudaMemcpyToSymbol(substep_currentTimeD, &substep_currentTime, sizeof(double)));
+
+    /* derivatives of the initial state, the rhs also commits its distention for PALPHA_RETURN_MAPPING */
+#if FAST_INTEGRATION_SCHEME
+    kdk_check_fast_scheme();
+#endif
+    rightHandSide();
+    cudaVerify(cudaDeviceSynchronize());
+#if PALPHA_POROSITY && PALPHA_RETURN_MAPPING
+    /* from now on, the rhs is evaluated within the steps, the history is committed at the end of each step */
+    palpha_commit_pending = FALSE;
+#endif
+
+    for (timestep = startTimestep; timestep < lastTimestep; timestep++) {
+        endTime += timePerStep;
+        assert(endTime > currentTime);
+        cudaVerify(cudaMemcpyToSymbol(endTimeD, &endTime, sizeof(double)));
+        fprintf(stdout, "\n\nStart integrating output step %d / %d from time %g to %g...\n",
+                timestep+1, lastTimestep, currentTime, endTime);
+        nsteps = 0;
+
+        // checking for changes in angular momentum
+        if (param.angular_momentum_check > 0) {
+            double L_current = calculate_angular_momentum();
+            double L_change_relative;
+            if (L_ini > 0) {
+                L_change_relative = fabs((L_ini - L_current)/L_ini);
+            }
+            if (param.verbose) {
+                fprintf(stdout, "Checking angular momentum conservation.\n");
+                fprintf(stdout, "Initial angular momentum: %.17e\n", L_ini);
+                fprintf(stdout, "Current angular momentum: %.17e\n", L_current);
+                fprintf(stdout, "Relative change: %.17e\n", L_change_relative);
+            }
+            if (L_change_relative > param.angular_momentum_check) {
+                fprintf(stderr, "Conservation of angular momentum violated. Exiting.\n");
+                exit(111);
+            }
+        }
+
+        while (currentTime < endTime) {
+#if FAST_INTEGRATION_SCHEME
+            /* a switch changes the material parameters, the derivatives of the current state have to follow */
+            if (kdk_check_fast_scheme() > 0) {
+                if (param.verbose)
+                    fprintf(stdout, "fast integration scheme switched, recomputing the derivatives\n");
+                rightHandSide();
+                cudaVerify(cudaDeviceSynchronize());
+            }
+#endif
+            /* time step from the derivatives of the current state */
+            dt_upper = fmin(param.maxtimestep, endTime - currentTime);
+            if (first_step && param.firsttimestep > 0.0)
+                dt_upper = fmin(dt_upper, param.firsttimestep);
+            dt_host = kdk_timestep(limitsPerBlock_d, limitsPerBlock, dt_upper, &limit);
+            if (dt_host < KDK_SMALLEST_DT && dt_host < endTime - currentTime) {
+                fprintf(stderr, "Timestep %e is below KDK_SMALLEST_DT. Stopping here.\n", dt_host);
+                exit(1);
+            }
+            cudaVerify(cudaMemcpyToSymbol(dt, &dt_host, sizeof(double)));
+
+            /* kick to v^{n+1/2}, drift to x^{n+1/2} */
+            kdk_old_arrays(KDK_OLD_COPY, FALSE);
+            cudaVerifyKernel((kdkSolidKickDrift<<<numberOfMultiprocessors * 4, NUM_THREADS_KDK_INTEGRATOR>>>()));
+            cudaVerify(cudaDeviceSynchronize());
+
+            /* rates at (x^{n+1/2}, v^{n+1/2}, Q^n) */
+            substep_currentTime = currentTime + 0.5 * dt_host;
+            cudaVerify(cudaMemcpyToSymbol(substep_currentTimeD, &substep_currentTime, sizeof(double)));
+            rightHandSide();
+            cudaVerify(cudaDeviceSynchronize());
+
+            /* Q^{n+1}, drift to x^{n+1}, v* */
+            cudaVerifyKernel((kdkSolidUpdate<<<numberOfMultiprocessors * 4, NUM_THREADS_KDK_INTEGRATOR>>>()));
+            cudaVerify(cudaDeviceSynchronize());
+
+            /* accelerations at (x^{n+1}, v*, Q^{n+1}) */
+            substep_currentTime = currentTime + dt_host;
+            cudaVerify(cudaMemcpyToSymbol(substep_currentTimeD, &substep_currentTime, sizeof(double)));
+            rightHandSide();
+            cudaVerify(cudaDeviceSynchronize());
+
+            /* second kick */
+            cudaVerifyKernel((kdkSolidKick<<<numberOfMultiprocessors * 4, NUM_THREADS_KDK_INTEGRATOR>>>()));
+            cudaVerify(cudaDeviceSynchronize());
+#if PALPHA_POROSITY && PALPHA_RETURN_MAPPING
+            /* distention of the final state of the step, committed as history */
+            palpha_return_mapping(TRUE);
+#endif
+
+            /* land exactly on the output time */
+            if (dt_host >= endTime - currentTime)
+                currentTime = endTime;
+            else
+                currentTime += dt_host;
+            cudaVerify(cudaMemcpyToSymbol(currentTimeD, &currentTime, sizeof(double)));
+            first_step = FALSE;
+            nsteps++;
+            if (param.verbose) {
+                fprintf(stdout, "kdk_solid: t = %.15e  dt = %.15e  limited by %s  time to next output: %g\n",
+                        currentTime, dt_host, limit >= 0 ? kdk_limit_names[limit] : "max or output time",
+                        endTime - currentTime);
+            }
+
+            afterIntegrationStep();
+#if PALPHA_POROSITY && PALPHA_RETURN_MAPPING
+            /* the next rhs is evaluated in the middle of the next step, which is not committed */
+            palpha_commit_pending = FALSE;
+#endif
+        }
+        nsteps_total += nsteps;
+        fprintf(stdout, "Finished integrating output step %d / %d with %u timesteps (%u in total).\n",
+                timestep+1, lastTimestep, nsteps, nsteps_total);
+
+        // write results
+#if FRAGMENTATION
+        cudaVerifyKernel((damageLimit<<<numberOfMultiprocessors*4, NUM_THREADS_KDK_INTEGRATOR>>>()));
+        cudaVerify(cudaDeviceSynchronize());
+#endif
+        copyToHostAndWriteToFile(timestep, lastTimestep);
+    }
+
+    kdk_old_arrays(KDK_OLD_FREE, FALSE);
     cudaVerify(cudaFree(limitsPerBlock_d));
     free(limitsPerBlock);
 }
@@ -614,7 +972,7 @@ void kdk(void)
 
 void print_kdk_settings(void)
 {
-    fprintf(stdout, "\nkdk integrator settings:\n");
+    fprintf(stdout, "\n%s integrator settings:\n", param.integrator_type == KDK_SOLID ? "kdk_solid" : "kdk");
     fprintf(stdout, "    KDK_COURANT_FACT: %g (always used)\n", KDK_COURANT_FACT);
     fprintf(stdout, "    KDK_USE_FORCES_LIMIT: %d (FORCES_FACT: %g)\n", KDK_USE_FORCES_LIMIT, FORCES_FACT);
 #if FRAGMENTATION

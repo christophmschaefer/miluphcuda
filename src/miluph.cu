@@ -648,7 +648,9 @@ void usage(char *name)
             "\t-I, --integrator <name>\t\t Available options are 'euler' (1st order), 'euler_pc' and 'monaghan_pc' (2nd order),\n"
             "\t\t\t\t\t 'rk2_adaptive' (default, 2nd order with adaptive time step),\n"
             "\t\t\t\t\t 'heun_rk4' (2nd order for sph coupled with fourth order for n-body),\n"
-            "\t\t\t\t\t 'kdk' (2nd order kick-drift-kick, conserves angular momentum for torque-free forces).\n"
+            "\t\t\t\t\t 'kdk' (2nd order kick-drift-kick, conserves angular momentum for torque-free forces;\n"
+            "\t\t\t\t\t with SOLID or INTEGRATE_DENSITY, kdk_solid is used instead),\n"
+            "\t\t\t\t\t 'kdk_solid' (kick-drift-kick with two rhs per step, for elastic and acoustic waves).\n"
             "\t-k, --kernel <name>\t\t Set kernel function (default: 'cubic_spline').\n"
             "\t      \t\t\t\t Options: wendlandc2, wendlandc4, wendlandc6, cubic_spline, quintic_spline, spiky.\n"
             "\t-L, --angular_momentum <value> \t Check for conservation of angular momentum (default: off).\n"
@@ -1072,10 +1074,26 @@ int main(int argc, char *argv[])
         fprintf(stdout, "euler_pc\n");
         integrator = &predictor_corrector_euler;
         param.integrator_type = EULER_PC;
-    } else if (0 == strcmp(integrationscheme, "kdk")) {
-        fprintf(stdout, "kdk\n");
-        integrator = &kdk;
-        param.integrator_type = KDK;
+    } else if (0 == strcmp(integrationscheme, "kdk") || 0 == strcmp(integrationscheme, "kdk_solid")) {
+#if SOLID || INTEGRATE_DENSITY
+        /* kdk amplifies elastic and acoustic waves when deviatoric stress or density are integrated, see kdk.cu */
+        if (0 == strcmp(integrationscheme, "kdk"))
+            fprintf(stdout, "kdk_solid (selected instead of kdk for SOLID or INTEGRATE_DENSITY, see kdk.h)\n");
+        else
+            fprintf(stdout, "kdk_solid\n");
+        integrator = &kdk_solid;
+        param.integrator_type = KDK_SOLID;
+#else
+        if (0 == strcmp(integrationscheme, "kdk")) {
+            fprintf(stdout, "kdk\n");
+            integrator = &kdk;
+            param.integrator_type = KDK;
+        } else {
+            fprintf(stdout, "kdk_solid\n");
+            integrator = &kdk_solid;
+            param.integrator_type = KDK_SOLID;
+        }
+#endif
     } else {
         fprintf(stderr, "Err. No such time integration scheme implemented yet.\n");
         exit(1);
@@ -1183,7 +1201,7 @@ int main(int argc, char *argv[])
     // print information about time integrator settings
     if( param.integrator_type == RK2_ADAPTIVE )
         print_rk2_adaptive_settings();
-    if (param.integrator_type == KDK)
+    if (param.integrator_type == KDK || param.integrator_type == KDK_SOLID)
         print_kdk_settings();
 
     // copy the particles to the GPU
