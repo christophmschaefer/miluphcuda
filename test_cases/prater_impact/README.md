@@ -54,7 +54,8 @@ They also used Y0 = 100 MPa and alpha = 0.5, beta = 0.
 - Target: box of 10 cm x 10 cm x 5 cm (lateral size about 4 crater diameters), surface at z = 0. With 6 cm x 6 cm x 4 cm
   (res 7) the crater came out much too narrow (D/d = 2.6), see below.
 - Projectile: complete lattice shells around its centre whose volume N dx^3 is closest to the sphere volume (136 dx^3 =
-  1.014 V at res 6.35), masses scaled to the sphere mass 0.362 g. The lattice of the projectile is shifted at random by up
+  1.014 V at res 6.35), masses scaled to the sphere mass 0.362 g. The target lattice is shifted laterally (by 0 or dx/2) so
+  that the columns of the projectile lie midway between those of the target. The projectile is shifted at random by up
   to 0.1 dx per coordinate (`--jitter`, `--seed`), so that its particles do not start exactly above the columns of
   the target. Its surface touches the target surface at t = 0.
 - Centre-of-mass frame: projectile -6998.1 m/s, target +1.9 m/s, so that the target does not drift and z = 0 remains
@@ -126,7 +127,9 @@ Reference values of miluphcuda (`cms_devel`, December 2026), t = 60 us:
 | defaults: res 6.35, 10 x 10 x 5 cm, sml 2.3 dx      | kdk          | 2.207 (+6.6 %) | 3.978 (-3.9 %)  |
 | res 7, 6 x 6 x 4 cm, sml 2.1 dx                     | kdk          | 2.194 (+6.0 %) | 2.605 (-37 %), measured with D from h(r) = 0 |
 
-The second run had a steep, thin ejecta curtain on the rim and a crater much narrower than in the experiment. Which
+Both runs before the lateral shift of the target lattice: at res 6.35 the columns of the projectile hit those of
+the target head-on, and the crater had a narrow cusp on the axis about 1.7 cm deep (p/d = 2.2 is the value of the
+annulus r < 2 dx). To be repeated. The second run had a steep, thin ejecta curtain on the rim and a crater much narrower than in the experiment. Which
 of target size, sml and dx causes the difference is not yet clear.
 With `-Q 1e-5` rk2_adaptive limited the time step to a few 1e-11 s soon after contact; with `-Q 1e-4` (now the
 default) to about 2e-9 s. Even so it is much slower than kdk here.

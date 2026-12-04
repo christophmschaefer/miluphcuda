@@ -14,8 +14,9 @@ Writes into the current directory (or --outdir):
 Geometry (z up): the target is a box |x|, |y| <= L/2, -H <= z <= 0, on a simple cubic lattice with spacing
 dx = d/res; the original target surface is z = 0. The projectile is a sphere of diameter d cut from a simple cubic
 lattice of the same spacing (the complete shells around the centre whose volume N dx^3 is closest to that of the
-sphere), displaced at random by up to +-jitter dx per coordinate (no particle of the projectile
-starts exactly above a column of the target), and placed so that its lowest particle lies dx above the top layer of
+sphere) on the axis; the target lattice is shifted laterally (by 0 or dx/2) so that the columns of the projectile
+lie midway between the columns of the target. The projectile is displaced at random by up to +-jitter dx per
+coordinate and placed so that its lowest particle lies dx above the top layer of
 the target, i.e. the two surfaces touch at t = 0. The masses of the projectile particles are scaled so that the
 projectile has the mass of the sphere, rho0 pi d^3/6.
 
@@ -94,7 +95,13 @@ def main():
                 break
             if best is None or abs(k - nideal) < abs(best[0] - nideal):
                 best = (k, xs[r2 <= q])
-    xp = best[1] + rng.uniform(-a.jitter * dx, a.jitter * dx, size=3)
+    xp = best[1].copy()
+    # shift the target laterally (by 0 or dx/2) so that the columns of the projectile, centred on the axis, lie
+    # midway between the columns of the target (no head-on collisions of columns); then the jitter
+    sh = np.mod(xp[0, :2] + 0.5 * dx - xt[0, :2], dx)
+    sh[sh > 0.5 * dx + 1e-12 * dx] -= dx
+    xt[:, :2] += sh
+    xp += rng.uniform(-a.jitter * dx, a.jitter * dx, size=3)
     xp[:, 2] += 0.5 * dx - xp[:, 2].min()
     mass_p = RHO0 * math.pi * d ** 3 / 6
     mp = np.full(len(xp), mass_p / len(xp))
