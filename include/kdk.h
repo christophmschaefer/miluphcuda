@@ -41,6 +41,9 @@
 #define KDK_MAX_DAMAGE_CHANGE 0.15  // max allowed (absolute) change of the DIM-root of the tensile damage per step
 #define KDK_MAX_ALPHA_CHANGE 1e-2   // max allowed (absolute) distention change per step (p-alpha model with the
                                     // time integration of alpha, i.e. PALPHA_RETURN_MAPPING 0)
+#define KDK_USE_ENERGY_LIMIT 1      // rate of the specific internal energy (INTEGRATE_ENERGY, energy dependent EOS)
+#define KDK_MAX_E_CHANGE 0.1        // max allowed change of e per step relative to |e| + c_s^2; resolves the jump of e
+                                    // at the contact of an impact, where the energy error of kdk and kdk_solid arises
 #define KDK_SMALLEST_DT 1e-16       // simulation aborts if the time step falls below
 
 #define NUM_THREADS_KDK_INTEGRATOR 256
