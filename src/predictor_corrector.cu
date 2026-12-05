@@ -598,7 +598,7 @@ __global__ void setTimestep(double *forcesPerBlock, double *courantPerBlock, dou
             sharedArtVisc[i] = dtartvisc = min(dtartvisc, sharedArtVisc[k]);
 #endif
 #if INVISCID_SPH
-            sharedav_alpha[i] = dtav_alpha = min(dtav_alpha, sharedav_alpha[i]);
+            sharedav_alpha[i] = dtav_alpha = min(dtav_alpha, sharedav_alpha[k]);
 #endif
         }
     }
