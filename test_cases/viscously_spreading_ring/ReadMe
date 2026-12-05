@@ -1,1 +1,15 @@
 The viscously spreading ring test following Speith & Kley (2003)
+
+A 2D gas ring orbits a central star of one solar mass and spreads by physical viscosity. The test uses
+NAVIER_STOKES with CONSTANT_KINEMATIC_VISCOSITY (physical_viscosity.nu in material_viscously_spreading_ring.cfg,
+3e-8 Rsun^2/s in SI units) and the polytropic EOS (type 0).
+
+The gravity of the central star is added in the own boundary.cu (BoundaryConditionsAfterRHS, point mass at the
+origin, GM = 1.327474512e20 m^3/s^2); apart from this block, the file is a copy of src/boundary.cu of the code.
+
+How to run it:
+1. copy parameter.h to include/ and boundary.cu to src/ of miluphcuda, and recompile
+2. copy the binary to this directory
+3. provide the initial ring as viscous_ring.0000 (not included here) and start run.sh
+
+last updated: 2026-12-05
