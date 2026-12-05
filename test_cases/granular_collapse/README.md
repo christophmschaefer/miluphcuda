@@ -100,7 +100,16 @@ after about 0.6 s with constant alpha and after about 1.3 s with the switch (ext
 after the front has stopped is slow (mean velocity of the bars about 1 mm/s at t = 1 s) and changes the free surface
 by about 0.1 mm.
 
-The tolerances still have to be confirmed for other integrators, e.g. kdk.
+With `INTEGRATOR=kdk` (for SOLID miluphcuda runs kdk_solid, see `src/kdk.cu`), res 100, December 2026:
+
+| scheme                    | h_wall [cm] | x_1cm [cm]  | rms [cm] |
+|---------------------------|-------------|-------------|----------|
+| constant alpha            | 9.99        | 36.6        | 0.20     |
+| INVISCID_SPH              | 9.99        | 41.0        | 0.53     |
+
+The same as with rk2_adaptive within 0.6 cm, all checks pass. Before kdk_solid, kdk excited the elastic waves
+(amplification factor |R| > 1 per step): with INVISCID_SPH the deposit kept creeping (h_wall 7.97 cm), the checks
+catch this.
 
 ## Notes
 

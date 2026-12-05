@@ -121,19 +121,28 @@ of about this thickness).
 The tolerance is that of the codes in Pierazzo et al. (2008), which differ from the experiments by 10 to 20 % and
 mostly underestimate the crater radius.
 
-Reference values of miluphcuda (`cms_devel`, December 2026), t = 60 us (before the change to 100 us):
+Reference values of miluphcuda (`cms_devel`, December 2026), defaults (res 6.35, 10 x 10 x 5 cm, sml 2.3 dx),
+t = 100 us, `-I kdk` (for SOLID miluphcuda runs kdk_solid, see `src/kdk.cu`), about 1500 steps:
 
-| set-up                                              | integrator   | p/d            | D/d             |
-|-----------------------------------------------------|--------------|----------------|-----------------|
-| defaults: res 6.35, 10 x 10 x 5 cm, sml 2.3 dx      | kdk          | 2.207 (+6.6 %) | 3.978 (-3.9 %)  |
-| res 7, 6 x 6 x 4 cm, sml 2.1 dx                     | kdk          | 2.194 (+6.0 %) | 2.605 (-37 %), measured with D from h(r) = 0 |
+| run                                      | p/d            | D/d             | total energy, 1 us / 100 us |
+|------------------------------------------|----------------|-----------------|-----------------------------|
+| default time step                        | 2.15 (+3.6 %)  | 3.14 (-24 %)    | +5.2 % / +1.6 %             |
+| default and 3 runs with smaller steps    | 1.67 to 2.15   | 2.90 to 3.14    | -2.2 to +5.2 % / -5.8 to +1.6 % |
+|   at the contact (limit from de/dt)      |                |                 |                             |
 
-Both runs before the lateral shift of the target lattice: at res 6.35 the columns of the projectile hit those of
-the target head-on, and the crater had a narrow cusp on the axis about 1.7 cm deep (p/d = 2.2 is the value of the
-annulus r < 2 dx). To be repeated. The second run had a steep, thin ejecta curtain on the rim and a crater much narrower than in the experiment. Which
-of target size, sml and dx causes the difference is not yet clear.
-With `-Q 1e-5` rk2_adaptive limited the time step to a few 1e-11 s soon after contact; with `-Q 1e-4` (now the
-default) to about 2e-9 s. Even so it is much slower than kdk here.
+D/d fails: the crater is about 25 % narrower than in the experiment. This does not depend on the integrator:
+with dt <= 2e-8 s and 5e-9 s (`-M`) D/d was 3.19 and 3.08 at 20 us, when the diameter has reached its final value,
+and at 2 us the crater of kdk_solid with dt <= 5e-9 s agreed with rk2_adaptive (D/d 1.79 and 1.80, p/d 0.48 and
+0.48). p/d scatters by 0.5 between runs that differ only slightly in the time steps (the narrow cusp on the axis).
+The earlier reference of kdk (before kdk_solid, before the lateral shift of the target lattice), D/d = 3.98 at
+60 us, was probably widened by the excitation of the elastic waves by that scheme.
+With res 7, a target of 6 x 6 x 4 cm and sml 2.1 dx (kdk, before kdk_solid) the crater came out with D/d = 2.6
+(D from h(r) = 0) and a steep, thin ejecta curtain on the rim.
+
+The energy error of kdk_solid is of first order in dt: -0.43 % after 1 us with dt <= 5e-9 s, -2.0 % with
+dt <= 2e-8 s (rk2_adaptive: 1e-7). rk2_adaptive limits the time step to about 5e-10 s at the contact and to a few
+1e-9 s afterwards (`-Q 1e-4`, the default; with `-Q 1e-5` a few 1e-11 s); a run to 100 us would take more than a
+day here (estimate).
 
 ## Set-up of Schaefer et al. (2016)
 

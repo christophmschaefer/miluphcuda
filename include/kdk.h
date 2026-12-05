@@ -72,7 +72,8 @@ void kdk(void);
  *     Q^{n+1} = Q^n + dt dQ/dt(x^{n+1/2}, v^{n+1/2}, Q^n),  x^{n+1} = x^{n+1/2} + dt/2 v^{n+1/2},
  *     a^{n+1} = a(x^{n+1}, v^{n+1/2} + dt/2 a^n, Q^{n+1}),  v^{n+1} = v^{n+1/2} + dt/2 a^{n+1}.
  * Neutral for elastic and acoustic waves up to the stability limit, see kdk.cu. Same time step criteria and the same
- * conservation of the angular momentum as kdk.
+ * conservation of the angular momentum as kdk. The total energy is conserved only to first order in dt, a few % at
+ * the default time step in a hypervelocity impact; see kdk.cu.
  */
 void kdk_solid(void);
 

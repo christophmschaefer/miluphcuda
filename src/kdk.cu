@@ -57,6 +57,12 @@
  * on the final state: the plasticity models, the damage limit and the return mapping of alpha act on Q^{n+1}
  * itself, no later kick changes it. The accelerations of the second rhs start the next step. Positions and
  * velocities are integrated as with kdk, so the conservation of the angular momentum is the same.
+ * The total energy is conserved only to first order in dt: the rates are taken at Q^n, e.g. the work of the pressure
+ * in de/dt at p^n, while the accelerations average the start and the end of the step. In test_cases/prater_impact
+ * (7 km/s) the total energy changed by +5 % in the first us at the default time step and by a few % more until
+ * 100 us; with dt <= 5e-9 s (-M) by -0.4 % after 1 us and -0.7 % after 20 us. For quantities that depend on the energy
+ * balance (heating, melting, vaporisation) limit the time step with -M or use rk2_adaptive. Neither a time step limit
+ * from de/dt nor rho and e predicted to the middle of the step for the first rhs made the error smaller there.
  */
 
 #include "kdk.h"
