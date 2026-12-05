@@ -94,10 +94,9 @@ enum {
     KDK_LIMIT_FORCES,
     KDK_LIMIT_DAMAGE,
     KDK_LIMIT_ALPHA,
-    KDK_LIMIT_ENERGY,
     KDK_NUM_LIMITS
 };
-static const char *kdk_limit_names[KDK_NUM_LIMITS] = {"courant", "forces", "damage", "alpha", "energy"};
+static const char *kdk_limit_names[KDK_NUM_LIMITS] = {"courant", "forces", "damage", "alpha"};
 
 
 
@@ -441,25 +440,6 @@ __global__ void kdkSolidKick(void)
 
 
 
-#if KDK_USE_ENERGY_LIMIT && INTEGRATE_ENERGY
-/* EOS with a pressure that depends on the specific internal energy */
-__device__ static int kdkEnergyDependentEOS(int eos)
-{
-    switch (eos) {
-    case EOS_TYPE_TILLOTSON:
-    case EOS_TYPE_JUTZI:
-    case EOS_TYPE_JUTZI_ANEOS:
-    case EOS_TYPE_SIRONO:
-    case EOS_TYPE_EPSILON:
-    case EOS_TYPE_ANEOS:
-    case EOS_TYPE_IDEAL_GAS:
-        return 1;
-    default:
-        return 0;
-    }
-}
-#endif
-
 /* time step limits from the derivatives of the current state, one result per block and limit in limitsPerBlock */
 __global__ void kdkLimitTimestep(double *limitsPerBlock)
 {
@@ -512,15 +492,6 @@ __global__ void kdkLimitTimestep(double *limitsPerBlock)
 #if PALPHA_POROSITY && !PALPHA_RETURN_MAPPING
         if (p.dalphadt[i] != 0.0) {
             lim[KDK_LIMIT_ALPHA] = min(lim[KDK_LIMIT_ALPHA], KDK_MAX_ALPHA_CHANGE / fabs(p.dalphadt[i]));
-        }
-#endif
-#if KDK_USE_ENERGY_LIMIT && INTEGRATE_ENERGY
-        /* |de| <= KDK_MAX_E_CHANGE (|e| + c_s^2) per step, for the EOS with an energy dependent pressure (as hasEnergy
-           in the predictor-corrector integrators, and the ideal gas). The floor c_s^2, the energy scale on which the
-           pressure changes noticeably, keeps small rates in cold material (e ~ 0) from limiting the step. */
-        if (matId >= 0 && p.dedt[i] != 0.0 && kdkEnergyDependentEOS(matEOS[matId])) {
-            tmp = KDK_MAX_E_CHANGE * (fabs(p.e[i]) + p.cs[i]*p.cs[i]) / fabs(p.dedt[i]);
-            lim[KDK_LIMIT_ENERGY] = min(lim[KDK_LIMIT_ENERGY], tmp);
         }
 #endif
     }
@@ -1010,10 +981,6 @@ void print_kdk_settings(void)
 #endif
 #if PALPHA_POROSITY && !PALPHA_RETURN_MAPPING
     fprintf(stdout, "    KDK_MAX_ALPHA_CHANGE: %g\n", KDK_MAX_ALPHA_CHANGE);
-#endif
-#if INTEGRATE_ENERGY
-    fprintf(stdout, "    KDK_USE_ENERGY_LIMIT: %d (KDK_MAX_E_CHANGE: %g, relative to |e| + c_s^2)\n",
-            KDK_USE_ENERGY_LIMIT, KDK_MAX_E_CHANGE);
 #endif
     fprintf(stdout, "    KDK_SMALLEST_DT: %g\n", KDK_SMALLEST_DT);
 }
