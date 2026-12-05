@@ -30,6 +30,7 @@
 #include "pressure.h"
 #include "linalg.h"
 #include "viscosity.h"
+#include "kdk.h"
 
 
 
@@ -293,11 +294,21 @@ __global__ void internalForces(int *interactions) {
     double accels[DIM];
     double accelsj[DIM];
     double accelshearj[DIM];
+#if KDK_COMPATIBLE
+    /* pair accelerations for the compatible energy update of kdk, see kdk.h */
+    double accels_before[DIM];
+    int64_t pidx = 0;
+#endif
 
     inc = blockDim.x * gridDim.x;
     for (i = threadIdx.x + blockIdx.x * blockDim.x; i < numRealParticles; i += inc) {
 
         matId = p_rhs.materialId[i];
+#if KDK_COMPATIBLE
+        /* no pair accelerations unless the neighbour loop below is reached */
+        if (kdkPairsWActive)
+            kdkPairsW.n[i] = 0;
+#endif
 #if SOLID
         /* set before any of the continue statements below, so that skipped particles
            do not integrate uninitialized rates */
@@ -433,6 +444,10 @@ __global__ void internalForces(int *interactions) {
         fi = fabs(p_rhs.divv[i]) / (fabs(p_rhs.divv[i]) + curli + eps_balsara*p.cs[i]/p.h[i]);
 #endif
 
+#if KDK_COMPATIBLE
+        if (kdkPairsWActive)
+            kdkPairsW.n[i] = numInteractions;
+#endif
         // THE MAIN SPH LOOP FOR ALL INTERNAL FORCES
         // loop over interaction partners for SPH sums
         for (k = 0; k < numInteractions; k++) {
@@ -440,6 +455,17 @@ __global__ void internalForces(int *interactions) {
             // the interaction parotner
             interactions_index = (int64_t)i * MAX_NUM_INTERACTIONS + k;
             j = interactions[interactions_index];
+#if KDK_COMPATIBLE
+            /* stays KDK_PAIR_NONE with a_ij = 0 if the partner is skipped (continue below) */
+            if (kdkPairsWActive) {
+                pidx = kdkPairsW.off[i] + k;
+                kdkPairsW.j[pidx] = KDK_PAIR_NONE;
+                for (d = 0; d < DIM; d++) {
+                    kdkPairsW.a[pidx*DIM + d] = 0.0;
+                    accels_before[d] = accels[d];
+                }
+            }
+#endif
 
             for (d = 0; d < DIM; d++) {
                 accelsj[d] = 0.0;
@@ -1080,6 +1106,21 @@ __global__ void internalForces(int *interactions) {
 
 #endif // INTEGRATE ENERGY
 
+#if KDK_COMPATIBLE
+            /* all contributions of j to the acceleration of i are in accels by now */
+            if (kdkPairsWActive) {
+                for (d = 0; d < DIM; d++) {
+                    kdkPairsW.a[pidx*DIM + d] = accels[d] - accels_before[d];
+                }
+                kdkPairsW.j[pidx] = j;
+                if (j >= numRealParticles || boundia)
+                    kdkPairsW.j[pidx] = KDK_PAIR_EXTERNAL;
+# if VIRTUAL_WALLS
+                if (matIdj >= 0 && matWallType[matIdj])
+                    kdkPairsW.j[pidx] = KDK_PAIR_EXTERNAL;
+# endif
+            }
+#endif
         } // neighbors loop end
 
         ax = accels[0];

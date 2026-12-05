@@ -43,7 +43,37 @@
                                     // time integration of alpha, i.e. PALPHA_RETURN_MAPPING 0)
 #define KDK_SMALLEST_DT 1e-16       // simulation aborts if the time step falls below
 
+/* Compatible energy update (Owen 2014, Int. J. Numer. Meth. Fluids 75, 749), for kdk and kdk_solid with
+ * INTEGRATE_ENERGY: the specific internal energy changes by exactly the work of the pair forces used in the kicks,
+ *     e_i^{n+1} = e_i^n + sum_j f_ij (vbar_j - vbar_i) . a_ij dt / 2   (for the pair accelerations of a^n and a^{n+1}),
+ * vbar = (v^n + v^{n+1})/2, with f_ij + f_ji = 1 (hybrid of Owen's eqs. 24 and 27). The total energy (kinetic plus
+ * internal, without gravity) is then conserved up to round-off for every time step. The pair accelerations are those
+ * of internalForces() (pressure or stress, artificial viscosity, artificial stress, Navier-Stokes); pairs with ghost,
+ * boundary and wall particles count fully for i. Needs memory for DIM doubles and one int per interaction, twice.
+ * The pair forces have to be antisymmetric, m_i a_ij = -m_j a_ji, which they are except for pairs of materials with
+ * different artificial viscosity parameters (alpha and beta of i).
+ */
+#define KDK_COMPATIBLE_ENERGY 0
+#define KDK_COMPATIBLE (KDK_COMPATIBLE_ENERGY && INTEGRATE_ENERGY)
+
 #define NUM_THREADS_KDK_INTEGRATOR 256
+
+#if KDK_COMPATIBLE
+# define KDK_PAIR_NONE -1           // no interaction (partner ignored)
+# define KDK_PAIR_EXTERNAL -2       // ghost, boundary or wall particle: the work goes to i alone
+/// pair accelerations of one rhs: interaction k of particle i at off[i] + k, k < n[i]
+struct KdkPairs {
+    double *a;                      ///< a_ij, DIM per interaction
+    int *j;                         ///< partner, or KDK_PAIR_NONE, KDK_PAIR_EXTERNAL
+    int64_t *off;                   ///< offset of particle i (exclusive scan of noi)
+    int *n;                         ///< number of interactions stored for particle i (0 if skipped)
+    int64_t cap;                    ///< allocated interactions
+};
+extern __device__ struct KdkPairs kdkPairsW;   ///< written by internalForces() if kdkPairsWActive
+extern __device__ int kdkPairsWActive;
+/// offsets and memory for the pair accelerations of the coming internalForces(), called by rightHandSide()
+void kdk_pairs_prepare(void);
+#endif
 
 
 /**

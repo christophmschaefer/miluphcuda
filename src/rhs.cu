@@ -41,6 +41,7 @@
 #include "artificial_stress.h"
 #include "stress.h"
 #include "damage.h"
+#include "kdk.h"
 
 extern int flag_force_gravity_calc;
 extern int gravity_index;
@@ -758,6 +759,10 @@ void rightHandSide()
     // the main loop, where all accelerations are calculated
 #if DEBUG_RHS_RUNTIMES
     cudaEventRecord(start, 0);
+#endif
+#if KDK_COMPATIBLE
+    /* offsets and memory for the pair accelerations, if kdk wants them from this rhs */
+    kdk_pairs_prepare();
 #endif
     cudaVerifyKernel((internalForces<<<numberOfMultiprocessors, NUM_THREADS_128>>>(interactions)));
     //cudaVerifyKernel((internalForces<<<1, 1 >>>(interactions)));

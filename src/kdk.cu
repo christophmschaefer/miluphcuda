@@ -63,6 +63,14 @@
  * 100 us; with dt <= 5e-9 s (-M) by -0.4 % after 1 us and -0.7 % after 20 us. For quantities that depend on the energy
  * balance (heating, melting, vaporisation) limit the time step with -M or use rk2_adaptive. Neither a time step limit
  * from de/dt nor rho and e predicted to the middle of the step for the first rhs made the error smaller there.
+ *
+ * With KDK_COMPATIBLE_ENERGY (kdk.h), kdk and kdk_solid replace e^{n+1} after the second kick by e^n plus the work of
+ * the pair accelerations of a^n and a^{n+1} at vbar = (v^n + v^{n+1})/2 (Owen 2014). The kick is
+ * v^{n+1} = v^n + dt/2 (a^n + a^{n+1}), so the kinetic energy changes by sum_i m_i vbar_i . (v^{n+1} - v^n), which
+ * is minus the sum of the pair works for antisymmetric pair forces: kinetic plus internal energy is conserved up to
+ * round-off. Not included are the forces that are not pair forces of internalForces() (gravity, point masses,
+ * boundary conditions); particles whose velocity is held fixed by a boundary condition break the balance. The second
+ * rhs still evaluates the pressure with e^n + dt de/dt; the replaced e enters from the next step on.
  */
 
 #include "kdk.h"
@@ -78,6 +86,11 @@
 #include "viscosity.h"
 #include <float.h>
 #include <string.h>
+#if KDK_COMPATIBLE
+# include <thrust/device_ptr.h>
+# include <thrust/scan.h>
+# include <thrust/functional.h>
+#endif
 
 extern __device__ double endTimeD, currentTimeD;
 extern __device__ double substep_currentTimeD;
@@ -92,6 +105,102 @@ struct Particle kdk_old_device;
 #if GRAVITATING_POINT_MASSES
 __constant__ struct Pointmass kdk_old_pointmass;
 struct Pointmass kdk_old_pointmass_device;
+#endif
+
+#if KDK_COMPATIBLE
+/* pair accelerations for the compatible energy update, see kdk.h: two buffers, for a^n and a^{n+1}. kdk_pairs_write
+   is the buffer the next internalForces() writes, -1 for none (e.g. the first rhs of kdk_solid). */
+__device__ struct KdkPairs kdkPairsW;
+__device__ int kdkPairsWActive;
+static struct KdkPairs kdk_pairs[2];
+static int kdk_pairs_write = -1;
+
+static void kdk_pairs_alloc(void)
+{
+    int b;
+
+    for (b = 0; b < 2; b++) {
+        memset(&kdk_pairs[b], 0, sizeof(struct KdkPairs));
+        cudaVerify(cudaMalloc((void**)&kdk_pairs[b].off, numberOfParticles * sizeof(int64_t)));
+        cudaVerify(cudaMalloc((void**)&kdk_pairs[b].n, numberOfParticles * sizeof(int)));
+        cudaVerify(cudaMemset(kdk_pairs[b].n, 0, numberOfParticles * sizeof(int)));
+    }
+    kdk_pairs_write = -1;
+}
+
+static void kdk_pairs_free(void)
+{
+    int b;
+
+    for (b = 0; b < 2; b++) {
+        cudaVerify(cudaFree(kdk_pairs[b].off));
+        cudaVerify(cudaFree(kdk_pairs[b].n));
+        if (kdk_pairs[b].cap > 0) {
+            cudaVerify(cudaFree(kdk_pairs[b].a));
+            cudaVerify(cudaFree(kdk_pairs[b].j));
+        }
+        memset(&kdk_pairs[b], 0, sizeof(struct KdkPairs));
+    }
+    kdk_pairs_write = -1;
+}
+
+/* buffer b for the pair accelerations of the next rhs, -1 for none */
+static void kdk_pairs_select(int b)
+{
+    int active = b >= 0;
+
+    kdk_pairs_write = b;
+    cudaVerify(cudaMemcpyToSymbol(kdkPairsWActive, &active, sizeof(int)));
+}
+
+void kdk_pairs_prepare(void)
+{
+    struct KdkPairs *q;
+    int64_t last_off = 0, total;
+    int last_n = 0;
+
+    if (kdk_pairs_write < 0 || numberOfRealParticles < 1)
+        return;
+    q = &kdk_pairs[kdk_pairs_write];
+    /* offsets of the real particles from the current interaction counts, summed in int64_t */
+    thrust::exclusive_scan(thrust::device_ptr<int>(p_device.noi), thrust::device_ptr<int>(p_device.noi)
+            + numberOfRealParticles, thrust::device_ptr<int64_t>(q->off), (int64_t) 0, thrust::plus<int64_t>());
+    cudaVerify(cudaMemcpy(&last_off, q->off + numberOfRealParticles - 1, sizeof(int64_t), cudaMemcpyDeviceToHost));
+    cudaVerify(cudaMemcpy(&last_n, p_device.noi + numberOfRealParticles - 1, sizeof(int), cudaMemcpyDeviceToHost));
+    total = last_off + last_n;
+    if (total > q->cap) {
+        if (q->cap > 0) {
+            cudaVerify(cudaFree(q->a));
+            cudaVerify(cudaFree(q->j));
+        }
+        q->cap = total + total/4 + 1;
+        cudaVerify(cudaMalloc((void**)&q->a, q->cap * DIM * sizeof(double)));
+        cudaVerify(cudaMalloc((void**)&q->j, q->cap * sizeof(int)));
+    }
+    cudaVerify(cudaMemcpyToSymbol(kdkPairsW, q, sizeof(struct KdkPairs)));
+}
+
+/* share f_ij of the pair work dE for particle i, f_ij + f_ji = 1: hybrid (eqs. 28, 29) of the smooth (eq. 24) and
+   the monotonic (eqs. 26, 27) form of Owen (2014). In eq. 24, u_ji is taken in units of the mean |u| of the pair,
+   since Owen's u are in code units of order one (the formula is not dimensionless). */
+__device__ static double kdkWorkShare(double ui, double uj, double mi, double mj, double dE)
+{
+    double uji = uj - ui;
+    double x, fsm, fmono, chi, A, B;
+
+    if (dE == 0.0 || uji == 0.0)
+        return 0.5;
+    x = uji / (0.5 * (fabs(ui) + fabs(uj)));
+    fsm = 0.5 * (1.0 + (dE > 0.0 ? x : -x) / (fabs(x) + 1.0/(1.0 + fabs(x))));
+    A = dE / uji;
+    B = A > 0.0 ? A / mi : A / mj;
+    if (fabs(B) <= 1.0)
+        fmono = B > 0.0 ? 1.0 : 0.0;
+    else
+        fmono = mi / dE * ((dE + mi * ui + mj * uj) / (mi + mj) - ui);
+    chi = fabs(uji) / (fabs(ui) + fabs(uj));
+    return chi * fmono + (1.0 - chi) * fsm;
+}
 #endif
 
 /* time step limits */
@@ -554,6 +663,65 @@ enum {
     KDK_OLD_FREE
 };
 
+#if KDK_COMPATIBLE
+/* compatible energy update after the second kick, see kdk.h: e^{n+1} = e^n plus the work of the pair accelerations
+   of a^n (buffer pn) and a^{n+1} (buffer pn1), each with dt/2, at the mean velocity of the step, vbar =
+   (v^n + v^{n+1})/2. v^n and e^n are in kdk_old. */
+__global__ void kdkCompatibleEnergy(struct KdkPairs pn, struct KdkPairs pn1)
+{
+    int i, j, b, s, d, nn;
+    int64_t off;
+    double vbi[DIM], vbj[DIM], dv, de, dE, work;
+    struct KdkPairs *q;
+
+    for (i = threadIdx.x + blockIdx.x * blockDim.x; i < numRealParticles; i += blockDim.x * gridDim.x) {
+        vbi[0] = 0.5 * (kdk_old.vx[i] + p.vx[i]);
+#if DIM > 1
+        vbi[1] = 0.5 * (kdk_old.vy[i] + p.vy[i]);
+#endif
+#if DIM > 2
+        vbi[2] = 0.5 * (kdk_old.vz[i] + p.vz[i]);
+#endif
+        de = 0.0;
+        for (b = 0; b < 2; b++) {
+            q = b ? &pn1 : &pn;
+            nn = q->n[i];
+            off = q->off[i];
+            for (s = 0; s < nn; s++) {
+                j = q->j[off + s];
+                if (j == KDK_PAIR_NONE)
+                    continue;
+                if (j == KDK_PAIR_EXTERNAL) {
+                    /* ghost, boundary or wall particle, not part of the integrated system: the work changes e_i
+                       alone, so that kinetic plus internal energy stay conserved */
+                    work = 0.0;
+                    for (d = 0; d < DIM; d++)
+                        work -= vbi[d] * q->a[(off + s)*DIM + d];
+                    de += 0.5 * dt * work;
+                    continue;
+                }
+                vbj[0] = 0.5 * (kdk_old.vx[j] + p.vx[j]);
+#if DIM > 1
+                vbj[1] = 0.5 * (kdk_old.vy[j] + p.vy[j]);
+#endif
+#if DIM > 2
+                vbj[2] = 0.5 * (kdk_old.vz[j] + p.vz[j]);
+#endif
+                /* pair work m_i (vbar_j - vbar_i) . a_ij dt/2 = m_j (vbar_i - vbar_j) . a_ji dt/2, Owen eq. 17 */
+                dv = 0.0;
+                for (d = 0; d < DIM; d++)
+                    dv += (vbj[d] - vbi[d]) * q->a[(off + s)*DIM + d];
+                dE = 0.5 * dt * p.m[i] * dv;
+                de += kdkWorkShare(kdk_old.e[i], kdk_old.e[j], p.m[i], p.m[j], dE) * dE / p.m[i];
+            }
+        }
+        p.e[i] = kdk_old.e[i] + de;
+    }
+}
+#endif
+
+
+
 /* allocates, fills (from p_device and pointmass_device) or frees the arrays of kdk_old_device and
    kdk_old_pointmass_device. The list has to contain exactly the derivatives used by kdkKick(); with rates FALSE
    only the accelerations, used by kdkSolidUpdate() and kdkSolidKick(). op has to use the same rates throughout. */
@@ -615,6 +783,17 @@ static void kdk_old_arrays(int op, int rates)
         KDK_OLD(deps_totdt, memorySizeForParticles);
 #endif
     }
+#if KDK_COMPATIBLE
+    /* v^n and e^n for the compatible energy update */
+    KDK_OLD(vx, memorySizeForParticles);
+# if DIM > 1
+    KDK_OLD(vy, memorySizeForParticles);
+# endif
+# if DIM > 2
+    KDK_OLD(vz, memorySizeForParticles);
+# endif
+    KDK_OLD(e, memorySizeForParticles);
+#endif
 
 #if GRAVITATING_POINT_MASSES
 # define KDK_OLD_PM(field) KDK_OLD_ARRAY(kdk_old_pointmass_device, pointmass_device, field, memorySizeForPointmasses)
@@ -679,6 +858,9 @@ void kdk(void)
     double dt_upper;
     double substep_currentTime;
     double *limitsPerBlock_d, *limitsPerBlock;
+#if KDK_COMPATIBLE
+    int pairs_n = 0;        /* buffer with the pair accelerations of a^n */
+#endif
 
     assert(param.maxtimestep > 0.0);
 
@@ -688,6 +870,9 @@ void kdk(void)
 
     /* memory for the derivatives at the start of a step */
     kdk_old_arrays(KDK_OLD_ALLOCATE, TRUE);
+#if KDK_COMPATIBLE
+    kdk_pairs_alloc();
+#endif
 
     /* the rhs is always evaluated on p_device */
     cudaVerify(cudaMemcpyToSymbol(p, &p_device, sizeof(struct Particle)));
@@ -704,8 +889,15 @@ void kdk(void)
 #if FAST_INTEGRATION_SCHEME
     kdk_check_fast_scheme();
 #endif
+#if KDK_COMPATIBLE
+    /* pair accelerations of a^n for the first step */
+    kdk_pairs_select(pairs_n);
+#endif
     rightHandSide();
     cudaVerify(cudaDeviceSynchronize());
+#if KDK_COMPATIBLE
+    kdk_pairs_select(-1);
+#endif
 #if PALPHA_POROSITY && PALPHA_RETURN_MAPPING
     /* from now on, the rhs is evaluated at predicted states, the history is committed at the end of each step */
     palpha_commit_pending = FALSE;
@@ -744,8 +936,15 @@ void kdk(void)
             if (kdk_check_fast_scheme() > 0) {
                 if (param.verbose)
                     fprintf(stdout, "fast integration scheme switched, recomputing the derivatives\n");
+#if KDK_COMPATIBLE
+                /* the new a^n replaces the pair accelerations of a^n */
+                kdk_pairs_select(pairs_n);
+#endif
                 rightHandSide();
                 cudaVerify(cudaDeviceSynchronize());
+#if KDK_COMPATIBLE
+                kdk_pairs_select(-1);
+#endif
             }
 #endif
             /* time step from the derivatives of the current state */
@@ -767,12 +966,25 @@ void kdk(void)
             /* derivatives at the end of the step */
             substep_currentTime = currentTime + dt_host;
             cudaVerify(cudaMemcpyToSymbol(substep_currentTimeD, &substep_currentTime, sizeof(double)));
+#if KDK_COMPATIBLE
+            kdk_pairs_select(1 - pairs_n);
+#endif
             rightHandSide();
             cudaVerify(cudaDeviceSynchronize());
+#if KDK_COMPATIBLE
+            kdk_pairs_select(-1);
+#endif
 
             /* second kick */
             cudaVerifyKernel((kdkKick<<<numberOfMultiprocessors * 4, NUM_THREADS_KDK_INTEGRATOR>>>()));
             cudaVerify(cudaDeviceSynchronize());
+#if KDK_COMPATIBLE
+            /* e^{n+1} from the work of the pair accelerations, before the return mapping uses the pressure */
+            cudaVerifyKernel((kdkCompatibleEnergy<<<numberOfMultiprocessors * 4, NUM_THREADS_KDK_INTEGRATOR>>>(
+                            kdk_pairs[pairs_n], kdk_pairs[1 - pairs_n])));
+            cudaVerify(cudaDeviceSynchronize());
+            pairs_n = 1 - pairs_n;
+#endif
 #if PALPHA_POROSITY && PALPHA_RETURN_MAPPING
             /* distention of the final state of the step, committed as history */
             palpha_return_mapping(TRUE);
@@ -811,6 +1023,9 @@ void kdk(void)
     }
 
     kdk_old_arrays(KDK_OLD_FREE, TRUE);
+#if KDK_COMPATIBLE
+    kdk_pairs_free();
+#endif
     cudaVerify(cudaFree(limitsPerBlock_d));
     free(limitsPerBlock);
 }
@@ -828,6 +1043,9 @@ void kdk_solid(void)
     double dt_upper;
     double substep_currentTime;
     double *limitsPerBlock_d, *limitsPerBlock;
+#if KDK_COMPATIBLE
+    int pairs_n = 0;        /* buffer with the pair accelerations of a^n */
+#endif
 
     assert(param.maxtimestep > 0.0);
 
@@ -837,6 +1055,9 @@ void kdk_solid(void)
 
     /* memory for the accelerations at the start of a step */
     kdk_old_arrays(KDK_OLD_ALLOCATE, FALSE);
+#if KDK_COMPATIBLE
+    kdk_pairs_alloc();
+#endif
 
     /* the rhs is always evaluated on p_device */
     cudaVerify(cudaMemcpyToSymbol(p, &p_device, sizeof(struct Particle)));
@@ -853,8 +1074,15 @@ void kdk_solid(void)
 #if FAST_INTEGRATION_SCHEME
     kdk_check_fast_scheme();
 #endif
+#if KDK_COMPATIBLE
+    /* pair accelerations of a^n for the first step */
+    kdk_pairs_select(pairs_n);
+#endif
     rightHandSide();
     cudaVerify(cudaDeviceSynchronize());
+#if KDK_COMPATIBLE
+    kdk_pairs_select(-1);
+#endif
 #if PALPHA_POROSITY && PALPHA_RETURN_MAPPING
     /* from now on, the rhs is evaluated within the steps, the history is committed at the end of each step */
     palpha_commit_pending = FALSE;
@@ -893,8 +1121,15 @@ void kdk_solid(void)
             if (kdk_check_fast_scheme() > 0) {
                 if (param.verbose)
                     fprintf(stdout, "fast integration scheme switched, recomputing the derivatives\n");
+#if KDK_COMPATIBLE
+                /* the new a^n replaces the pair accelerations of a^n */
+                kdk_pairs_select(pairs_n);
+#endif
                 rightHandSide();
                 cudaVerify(cudaDeviceSynchronize());
+#if KDK_COMPATIBLE
+                kdk_pairs_select(-1);
+#endif
             }
 #endif
             /* time step from the derivatives of the current state */
@@ -926,12 +1161,25 @@ void kdk_solid(void)
             /* accelerations at (x^{n+1}, v*, Q^{n+1}) */
             substep_currentTime = currentTime + dt_host;
             cudaVerify(cudaMemcpyToSymbol(substep_currentTimeD, &substep_currentTime, sizeof(double)));
+#if KDK_COMPATIBLE
+            kdk_pairs_select(1 - pairs_n);
+#endif
             rightHandSide();
             cudaVerify(cudaDeviceSynchronize());
+#if KDK_COMPATIBLE
+            kdk_pairs_select(-1);
+#endif
 
             /* second kick */
             cudaVerifyKernel((kdkSolidKick<<<numberOfMultiprocessors * 4, NUM_THREADS_KDK_INTEGRATOR>>>()));
             cudaVerify(cudaDeviceSynchronize());
+#if KDK_COMPATIBLE
+            /* e^{n+1} from the work of the pair accelerations, before the return mapping uses the pressure */
+            cudaVerifyKernel((kdkCompatibleEnergy<<<numberOfMultiprocessors * 4, NUM_THREADS_KDK_INTEGRATOR>>>(
+                            kdk_pairs[pairs_n], kdk_pairs[1 - pairs_n])));
+            cudaVerify(cudaDeviceSynchronize());
+            pairs_n = 1 - pairs_n;
+#endif
 #if PALPHA_POROSITY && PALPHA_RETURN_MAPPING
             /* distention of the final state of the step, committed as history */
             palpha_return_mapping(TRUE);
@@ -970,6 +1218,9 @@ void kdk_solid(void)
     }
 
     kdk_old_arrays(KDK_OLD_FREE, FALSE);
+#if KDK_COMPATIBLE
+    kdk_pairs_free();
+#endif
     cudaVerify(cudaFree(limitsPerBlock_d));
     free(limitsPerBlock);
 }
@@ -987,6 +1238,10 @@ void print_kdk_settings(void)
 #endif
 #if PALPHA_POROSITY && !PALPHA_RETURN_MAPPING
     fprintf(stdout, "    KDK_MAX_ALPHA_CHANGE: %g\n", KDK_MAX_ALPHA_CHANGE);
+#endif
+#if INTEGRATE_ENERGY
+    fprintf(stdout, "    KDK_COMPATIBLE_ENERGY: %d (energy update from the work of the pair forces, Owen 2014)\n",
+            KDK_COMPATIBLE_ENERGY);
 #endif
     fprintf(stdout, "    KDK_SMALLEST_DT: %g\n", KDK_SMALLEST_DT);
 }

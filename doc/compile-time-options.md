@@ -192,6 +192,7 @@ code units differ strongly from SI.
 | `KDK_USE_DAMAGE_LIMIT` | 1 | limit the change of the DIM-root of the tensile damage per step to `KDK_MAX_DAMAGE_CHANGE` (0.15) |
 | `KDK_MAX_ALPHA_CHANGE` | 1e-2 | limit the change of α per step (only with time integration of α, i.e. without `PALPHA_RETURN_MAPPING`) |
 | `KDK_SMALLEST_DT` | 1e-16 | the run is aborted if dt falls below |
+| `KDK_COMPATIBLE_ENERGY` | 0 | with `INTEGRATE_ENERGY`: change e by exactly the work of the pair forces of the kicks (Owen 2014, compatible energy), total energy conserved to round-off; memory for the pair accelerations of two rhs (DIM doubles and one int per interaction each) |
 
 ### src/kernel.cu (tensorial correction)
 
