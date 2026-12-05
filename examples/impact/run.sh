@@ -9,7 +9,7 @@
 export LD_LIBRARY_PATH=/usr/local/cuda/lib64/:$LD_LIBRARY_PATH
 
 # set path to miluphcuda executable [change if necessary]
-MC=../../miluphcuda
+MC=../../build/miluphcuda
 
 
 # miluphcuda cmd line
