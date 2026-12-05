@@ -238,6 +238,11 @@ void afterIntegrationStep(void)
     /* the next rhs evaluates the accepted state and commits its distention as history of the return mapping */
     palpha_commit_pending = TRUE;
 #endif
+#if GRAVITATING_POINT_MASSES
+    /* particles outside rmax or inside rmin of a point mass, removed only after complete steps */
+    cudaVerifyKernel((remove_particles_at_point_masses<<<numberOfMultiprocessors, NUM_THREADS_128>>>(currentTime)));
+    cudaVerify(cudaDeviceSynchronize());
+#endif
 #if PARTICLE_ACCRETION
     cudaVerifyKernel((ParticleSinking<<<numberOfMultiprocessors*4, NUM_THREADS_PRESSURE>>>()));
 #endif

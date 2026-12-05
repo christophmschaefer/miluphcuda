@@ -34,7 +34,7 @@ extern __device__ volatile double radius;
 #if GRAVITATING_POINT_MASSES && REMOVAL_LOG
 /* log of SPH particles removed by a gravitating point mass (r < rmin: reason 1, r > rmax: reason 2) */
 struct RemovalRecord {
-    double t;               /* time of the (sub)step in which the particle crossed rmin/rmax */
+    double t;               /* time at the end of the step after which the particle was inside rmin/outside rmax */
     double m;
     double dx[3];           /* position relative to the point mass */
     double dv[3];           /* velocity relative to the point mass */
@@ -43,29 +43,29 @@ struct RemovalRecord {
     int pointmass;
     int reason;
 };
-extern __device__ double substep_currentTimeD;
 __device__ struct RemovalRecord *removalLogD;
 __device__ unsigned int removalLogCountD;
 static struct RemovalRecord *removalLog_device = NULL;
 static struct RemovalRecord *removalLog_host = NULL;
 
-__device__ void log_removal(int i, int j, int reason)
+/* on the accepted state of a step, p_rhs and pointmass_rhs, see remove_particles_at_point_masses() */
+__device__ void log_removal(int i, int j, int reason, double t)
 {
     unsigned int k = atomicAdd(&removalLogCountD, 1u);
     if (k >= REMOVAL_LOG_MAX)
         return;         /* counted, but not stored; flush_removal_log() reports the loss */
     struct RemovalRecord *rec = &removalLogD[k];
-    rec->t = substep_currentTimeD;
-    rec->m = p.m[i];
-    rec->dx[0] = p.x[i] - pointmass.x[j];
-    rec->dv[0] = p.vx[i] - pointmass.vx[j];
+    rec->t = t;
+    rec->m = p_rhs.m[i];
+    rec->dx[0] = p_rhs.x[i] - pointmass_rhs.x[j];
+    rec->dv[0] = p_rhs.vx[i] - pointmass_rhs.vx[j];
     rec->dx[1] = rec->dx[2] = rec->dv[1] = rec->dv[2] = 0.0;
 #if DIM > 1
-    rec->dx[1] = p.y[i] - pointmass.y[j];
-    rec->dv[1] = p.vy[i] - pointmass.vy[j];
+    rec->dx[1] = p_rhs.y[i] - pointmass_rhs.y[j];
+    rec->dv[1] = p_rhs.vy[i] - pointmass_rhs.vy[j];
 #if DIM > 2
-    rec->dx[2] = p.z[i] - pointmass.z[j];
-    rec->dv[2] = p.vz[i] - pointmass.vz[j];
+    rec->dx[2] = p_rhs.z[i] - pointmass_rhs.z[j];
+    rec->dv[2] = p_rhs.vz[i] - pointmass_rhs.vz[j];
 #endif
 #endif
     rec->id = i;
@@ -338,6 +338,8 @@ __global__ void gravitation_from_point_masses(int calculate_nbody)
 	        if (rrr < smlcubed) {
 	    	    rrr = smlcubed;
 	        }
+            /* outside rmax no force; the particle is removed after the step, see
+               remove_particles_at_point_masses() */
             if (r < pointmass.rmax[j]) {
                 p.ax[i] += gravConst * pointmass.m[j] * dr[0]/(rrr);
 #if DIM > 1
@@ -346,20 +348,56 @@ __global__ void gravitation_from_point_masses(int calculate_nbody)
                 p.az[i] += gravConst * pointmass.m[j] * dr[2]/(rrr);
 #endif
 #endif
-            } else {
+            }
+        }
+    }
+}
+
+
+
+/* Removal of SPH particles by the point masses: outside rmax (EOS_TYPE_IGNORE) and inside rmin (EOS_TYPE_IGNORE, or
+   EOS_TYPE_ACCRETED with PARTICLE_ACCRETION). Called by afterIntegrationStep() on the accepted state of each step
+   (p_rhs, pointmass_rhs; t is the time at the end of the step), so that all rhs of a step see the same particles. */
+__global__ void remove_particles_at_point_masses(double t)
+{
+    int i, inc;
+    int j;
+    int d;
+    double r;
+    double dr[DIM];
+
+    inc = blockDim.x * gridDim.x;
+    for (i = threadIdx.x + blockIdx.x * blockDim.x; i < numRealParticles; i += inc) {
+        if (p_rhs.materialId[i] < 0 || matEOS[p_rhs.materialId[i]] == EOS_TYPE_IGNORE) {
+            continue;
+        }
+        for (j = 0; j < numPointmasses; j++) {
+            dr[0] = pointmass_rhs.x[j] - p_rhs.x[i];
+#if DIM > 1
+            dr[1] = pointmass_rhs.y[j] - p_rhs.y[i];
+#if DIM > 2
+            dr[2] = pointmass_rhs.z[j] - p_rhs.z[i];
+#endif
+#endif
+            r = 0.0;
+            for (d = 0; d < DIM; d++) {
+                r += dr[d]*dr[d];
+            }
+            r = sqrt(r);
+            if (r >= pointmass_rhs.rmax[j]) {
 #if REMOVAL_LOG
                 if (p_rhs.materialId[i] != EOS_TYPE_IGNORE)
-                    log_removal(i, j, 2);
+                    log_removal(i, j, 2, t);
 #endif
                 p_rhs.materialId[i] = EOS_TYPE_IGNORE;
             }
-            if (r < pointmass.rmin[j]) {
+            if (r < pointmass_rhs.rmin[j]) {
 #if PARTICLE_ACCRETION
                 p_rhs.materialId[i] = EOS_TYPE_ACCRETED;
 #else
 #if REMOVAL_LOG
                 if (p_rhs.materialId[i] != EOS_TYPE_IGNORE)
-                    log_removal(i, j, 1);
+                    log_removal(i, j, 1, t);
 #endif
                 p_rhs.materialId[i] = EOS_TYPE_IGNORE;
 #endif  // PARTICLE_ACCRETION

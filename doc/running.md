@@ -128,7 +128,9 @@ file.
 
 With `GRAVITATING_POINT_MASSES`, the point masses are read from `<string>.XXXX.mass` (or `<string>.XXXX.mass.h5`), one
 line per point mass: position (DIM), velocity (DIM), mass, `rmin`, `rmax`. SPH particles closer than `rmin` or farther
-than `rmax` from a point mass are removed from the simulation (or accreted, see `PARTICLE_ACCRETION`).
+than `rmax` from a point mass are removed from the simulation (or accreted, see `PARTICLE_ACCRETION`). The check is
+done after each complete time step, so all substeps of a step see the same particles; outside `rmax` a particle feels
+no force of the point mass already during the step.
 
 ## Output files
 
