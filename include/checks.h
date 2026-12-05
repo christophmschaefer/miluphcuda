@@ -263,6 +263,15 @@
 # endif
 #endif
 
+// defaults for parameter.h files from before GRAVITY_QUADRUPOLE and GRAVITY_OPEN_SOFTENED_NODES, both are also
+// used outside of #if (miluph.cu)
+#ifndef GRAVITY_QUADRUPOLE
+# define GRAVITY_QUADRUPOLE 0
+#endif
+#ifndef GRAVITY_OPEN_SOFTENED_NODES
+# define GRAVITY_OPEN_SOFTENED_NODES 0
+#endif
+
 #if (MORE_OUTPUT || MORE_ANEOS_OUTPUT) && !HDF5IO
 # error You need to set HDF5IO if you want MORE_OUTPUT or MORE_ANEOS_OUTPUT in parameter.h.
 #endif
