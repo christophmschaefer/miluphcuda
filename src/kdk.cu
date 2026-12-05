@@ -48,20 +48,12 @@
  * kdk_solid: kick-drift-kick with two rhs per step, the integrated quantities Q (deviatoric stress, density, energy,
  * smoothing length, damage, distention, alpha of INVISCID_SPH, ...) are treated like positions:
  *     v^{n+1/2} = v^n + dt/2 a^n,  x^{n+1/2} = x^n + dt/2 v^{n+1/2},
- *     rho^{n+1/2} = rho^n + dt/2 drho/dt,  e^{n+1/2} = e^n + dt/2 de/dt, with the rates of the last rhs,
- *     rhs at (x^{n+1/2}, v^{n+1/2}, Q^n, rho^{n+1/2}, e^{n+1/2}) for the rates dQ/dt,
+ *     rhs at (x^{n+1/2}, v^{n+1/2}, Q^n) for the rates dQ/dt, centred in positions and velocities,
  *     Q^{n+1} = Q^n + dt dQ/dt,  x^{n+1} = x^{n+1/2} + dt/2 v^{n+1/2},
- *     rhs at (x^{n+1}, v^{n+1/2}, Q^{n+1}) for a^{n+1},
+ *     rhs at (x^{n+1}, v* = v^{n+1/2} + dt/2 a^n, Q^{n+1}) for a^{n+1}, with v* (approximately v^{n+1}) only in the
+ *     velocity dependent forces (artificial viscosity),
  *     v^{n+1} = v^{n+1/2} + dt/2 a^{n+1}.
- * Density and energy are predicted for the pressure of the first rhs: with p^n, the work of the pressure in de/dt is
- * taken at the start of the step while the accelerations average p^n and p^{n+1}, an energy error of first order in
- * dt that is large at the contact of an impact (test_cases/prater_impact without the prediction: -2.0 % and -0.43 %
- * of the total energy with dt <= 2e-8 s and 5e-9 s; in a 1D shock test the prediction reduces it by a factor 10 to
- * 100). The deviatoric stress and the distention are not predicted: the plasticity models and the return mapping
- * would act on a predicted state. The second rhs uses v^{n+1/2} also in the velocity dependent forces (artificial
- * viscosity): with the predicted velocity v^{n+1/2} + dt/2 a^n instead, the 1D shock test became unstable near the
- * Courant limit, and its energy error grew there. For the wave above the step is neutral, |R| = 1 for w dt < 2, and
- * dissipative with damping. The second rhs works
+ * For the wave above the step is neutral, |R| = 1 for w dt < 2, and dissipative with damping. The second rhs works
  * on the final state: the plasticity models, the damage limit and the return mapping of alpha act on Q^{n+1}
  * itself, no later kick changes it. The accelerations of the second rhs start the next step. Positions and
  * velocities are integrated as with kdk, so the conservation of the angular momentum is the same.
@@ -272,9 +264,7 @@ __global__ void kdkKick(void)
 }
 
 
-/* kdk_solid, start of the step: kick v^{n+1/2} = v^n + dt/2 a^n, first half of the drift, x^{n+1/2}, and the
-   density and specific internal energy predicted to the middle of the step with the rates of the last rhs, for the
-   pressure in the rhs of kdkSolidUpdate(). rho^n and e^n are in kdk_old. */
+/* kdk_solid, start of the step: kick v^{n+1/2} = v^n + dt/2 a^n and first half of the drift, x^{n+1/2} */
 __global__ void kdkSolidKickDrift(void)
 {
     int i;
@@ -321,20 +311,14 @@ __global__ void kdkSolidKickDrift(void)
 # endif
         }
 #endif
-#if INTEGRATE_DENSITY
-        p.rho[i] += 0.5 * dt * p.drhodt[i];
-#endif
-#if INTEGRATE_ENERGY
-        p.e[i] += 0.5 * dt * p.dedt[i];
-#endif
     }
 }
 
 
 
-/* kdk_solid, between the two rhs: with the rates of the rhs at (x^{n+1/2}, v^{n+1/2}, Q^n, with rho and e at n+1/2)
-   the state update Q^{n+1} = Q^n + dt dQ/dt, rho and e from rho^n and e^n in kdk_old, and the second half of the
-   drift, x^{n+1}. The rhs at the end of the step is evaluated with v^{n+1/2}. */
+/* kdk_solid, between the two rhs: with the rates of the rhs at (x^{n+1/2}, v^{n+1/2}, Q^n) the state update
+   Q^{n+1} = Q^n + dt dQ/dt, the second half of the drift, x^{n+1}, and the velocity v* = v^{n+1/2} + dt/2 a^n for
+   the rhs at the end of the step, with a^n in kdk_old */
 __global__ void kdkSolidUpdate(void)
 {
     int i;
@@ -348,23 +332,29 @@ __global__ void kdkSolidUpdate(void)
 #if GRAVITATING_POINT_MASSES
     for (i = threadIdx.x + blockIdx.x * blockDim.x; i < numPointmasses; i += blockDim.x * gridDim.x) {
         pointmass.x[i] += 0.5 * dt * pointmass.vx[i];
+        pointmass.vx[i] += 0.5 * dt * kdk_old_pointmass.ax[i];
 # if DIM > 1
         pointmass.y[i] += 0.5 * dt * pointmass.vy[i];
+        pointmass.vy[i] += 0.5 * dt * kdk_old_pointmass.ay[i];
 # endif
 # if DIM > 2
         pointmass.z[i] += 0.5 * dt * pointmass.vz[i];
+        pointmass.vz[i] += 0.5 * dt * kdk_old_pointmass.az[i];
 # endif
     }
 #endif
 
     for (i = threadIdx.x + blockIdx.x * blockDim.x; i < numParticles; i += blockDim.x * gridDim.x) {
-        /* second half of the drift with v^{n+1/2} */
+        /* second half of the drift with v^{n+1/2}, then v* */
         p.x[i] += 0.5 * dt * p.vx[i];
+        p.vx[i] += 0.5 * dt * kdk_old.ax[i];
 #if DIM > 1
         p.y[i] += 0.5 * dt * p.vy[i];
+        p.vy[i] += 0.5 * dt * kdk_old.ay[i];
 #endif
 #if DIM > 2
         p.z[i] += 0.5 * dt * p.vz[i];
+        p.vz[i] += 0.5 * dt * kdk_old.az[i];
 #endif
 #if XSPH
         matId = p_rhs.materialId[i];
@@ -381,10 +371,10 @@ __global__ void kdkSolidUpdate(void)
 
         /* Q^{n+1} = Q^n + dt dQ/dt, the same quantities as in kdkKickDriftPredict() */
 #if INTEGRATE_DENSITY
-        p.rho[i] = kdk_old.rho[i] + dt * p.drhodt[i];
+        p.rho[i] += dt * p.drhodt[i];
 #endif
 #if INTEGRATE_ENERGY
-        p.e[i] = kdk_old.e[i] + dt * p.dedt[i];
+        p.e[i] += dt * p.dedt[i];
 #endif
 #if INTEGRATE_SML
         p.h[i] += dt * p.dhdt[i];
@@ -420,30 +410,30 @@ __global__ void kdkSolidUpdate(void)
 
 
 
-/* kdk_solid, end of the step: v^{n+1} = v^{n+1/2} + dt/2 a^{n+1} */
+/* kdk_solid, end of the step: v^{n+1} = v^{n+1/2} + dt/2 a^{n+1} = v* + dt/2 (a^{n+1} - a^n) */
 __global__ void kdkSolidKick(void)
 {
     int i;
 
 #if GRAVITATING_POINT_MASSES
     for (i = threadIdx.x + blockIdx.x * blockDim.x; i < numPointmasses; i += blockDim.x * gridDim.x) {
-        pointmass.vx[i] += 0.5 * dt * pointmass.ax[i];
+        pointmass.vx[i] += 0.5 * dt * (pointmass.ax[i] - kdk_old_pointmass.ax[i]);
 # if DIM > 1
-        pointmass.vy[i] += 0.5 * dt * pointmass.ay[i];
+        pointmass.vy[i] += 0.5 * dt * (pointmass.ay[i] - kdk_old_pointmass.ay[i]);
 # endif
 # if DIM > 2
-        pointmass.vz[i] += 0.5 * dt * pointmass.az[i];
+        pointmass.vz[i] += 0.5 * dt * (pointmass.az[i] - kdk_old_pointmass.az[i]);
 # endif
     }
 #endif
 
     for (i = threadIdx.x + blockIdx.x * blockDim.x; i < numParticles; i += blockDim.x * gridDim.x) {
-        p.vx[i] += 0.5 * dt * p.ax[i];
+        p.vx[i] += 0.5 * dt * (p.ax[i] - kdk_old.ax[i]);
 #if DIM > 1
-        p.vy[i] += 0.5 * dt * p.ay[i];
+        p.vy[i] += 0.5 * dt * (p.ay[i] - kdk_old.ay[i]);
 #endif
 #if DIM > 2
-        p.vz[i] += 0.5 * dt * p.az[i];
+        p.vz[i] += 0.5 * dt * (p.az[i] - kdk_old.az[i]);
 #endif
     }
 }
@@ -559,9 +549,8 @@ enum {
 };
 
 /* allocates, fills (from p_device and pointmass_device) or frees the arrays of kdk_old_device and
-   kdk_old_pointmass_device. With rates TRUE, for kdk, the accelerations and exactly the derivatives used by
-   kdkKick(); with rates FALSE, for kdk_solid, the density and the specific internal energy of the start of the step,
-   used by kdkSolidUpdate(). op has to use the same rates throughout. */
+   kdk_old_pointmass_device. The list has to contain exactly the derivatives used by kdkKick(); with rates FALSE
+   only the accelerations, used by kdkSolidUpdate() and kdkSolidKick(). op has to use the same rates throughout. */
 static void kdk_old_arrays(int op, int rates)
 {
 #define KDK_OLD_ARRAY(dst, src, field, size) \
@@ -578,14 +567,14 @@ static void kdk_old_arrays(int op, int rates)
     if (op == KDK_OLD_ALLOCATE) {
         memset(&kdk_old_device, 0, sizeof(struct Particle));
     }
-    if (rates) {
-        KDK_OLD(ax, memorySizeForParticles);
+    KDK_OLD(ax, memorySizeForParticles);
 #if DIM > 1
-        KDK_OLD(ay, memorySizeForParticles);
+    KDK_OLD(ay, memorySizeForParticles);
 #endif
 #if DIM > 2
-        KDK_OLD(az, memorySizeForParticles);
+    KDK_OLD(az, memorySizeForParticles);
 #endif
+    if (rates) {
 #if INTEGRATE_DENSITY
         KDK_OLD(drhodt, memorySizeForParticles);
 #endif
@@ -619,13 +608,6 @@ static void kdk_old_arrays(int op, int rates)
         KDK_OLD(edotp, memorySizeForParticles);
         KDK_OLD(deps_totdt, memorySizeForParticles);
 #endif
-    } else {
-#if INTEGRATE_DENSITY
-        KDK_OLD(rho, memorySizeForParticles);
-#endif
-#if INTEGRATE_ENERGY
-        KDK_OLD(e, memorySizeForParticles);
-#endif
     }
 
 #if GRAVITATING_POINT_MASSES
@@ -633,15 +615,13 @@ static void kdk_old_arrays(int op, int rates)
     if (op == KDK_OLD_ALLOCATE) {
         memset(&kdk_old_pointmass_device, 0, sizeof(struct Pointmass));
     }
-    if (rates) {
-        KDK_OLD_PM(ax);
+    KDK_OLD_PM(ax);
 # if DIM > 1
-        KDK_OLD_PM(ay);
+    KDK_OLD_PM(ay);
 # endif
 # if DIM > 2
-        KDK_OLD_PM(az);
+    KDK_OLD_PM(az);
 # endif
-    }
 # undef KDK_OLD_PM
 #endif
 
@@ -927,17 +907,17 @@ void kdk_solid(void)
             cudaVerifyKernel((kdkSolidKickDrift<<<numberOfMultiprocessors * 4, NUM_THREADS_KDK_INTEGRATOR>>>()));
             cudaVerify(cudaDeviceSynchronize());
 
-            /* rates at (x^{n+1/2}, v^{n+1/2}, Q^n with rho and e at n+1/2) */
+            /* rates at (x^{n+1/2}, v^{n+1/2}, Q^n) */
             substep_currentTime = currentTime + 0.5 * dt_host;
             cudaVerify(cudaMemcpyToSymbol(substep_currentTimeD, &substep_currentTime, sizeof(double)));
             rightHandSide();
             cudaVerify(cudaDeviceSynchronize());
 
-            /* Q^{n+1}, drift to x^{n+1} */
+            /* Q^{n+1}, drift to x^{n+1}, v* */
             cudaVerifyKernel((kdkSolidUpdate<<<numberOfMultiprocessors * 4, NUM_THREADS_KDK_INTEGRATOR>>>()));
             cudaVerify(cudaDeviceSynchronize());
 
-            /* accelerations at (x^{n+1}, v^{n+1/2}, Q^{n+1}) */
+            /* accelerations at (x^{n+1}, v*, Q^{n+1}) */
             substep_currentTime = currentTime + dt_host;
             cudaVerify(cudaMemcpyToSymbol(substep_currentTimeD, &substep_currentTime, sizeof(double)));
             rightHandSide();
