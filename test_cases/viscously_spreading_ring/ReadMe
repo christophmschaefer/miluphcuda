@@ -2,14 +2,20 @@ The viscously spreading ring test following Speith & Kley (2003)
 
 A 2D gas ring orbits a central star of one solar mass and spreads by physical viscosity. The test uses
 NAVIER_STOKES with CONSTANT_KINEMATIC_VISCOSITY (physical_viscosity.nu in material_viscously_spreading_ring.cfg,
-3e-8 Rsun^2/s in SI units) and the polytropic EOS (type 0).
+3e-8 Rsun^2/s in SI units) and the polytropic EOS (type 0) with zero pressure.
 
 The gravity of the central star is added in the own boundary.cu (BoundaryConditionsAfterRHS, point mass at the
 origin, GM = 1.327474512e20 m^3/s^2); apart from this block, the file is a copy of src/boundary.cu of the code.
 
+The initial ring (R0 = 1 Rsun) is the analytic solution of Lynden-Bell & Pringle (1974) at the dimensionless time
+tau0 = 12 nu t0 / R0^2 = 0.018, with Keplerian velocities plus the radial velocity of the analytic solution, see
+create_ring.py -h. With R0^2/(12 nu) = 2.78e6 s, run.sh (600 outputs every 1000 s) ends at tau = 0.234; the orbital
+period at R0 is 1.0e4 s. create_ring.py --analytic t1 t2 ... writes the analytic surface density at the simulation
+times t1, t2, ... to sigma_analytic.txt, for the comparison with the output files.
+
 How to run it:
-1. copy parameter.h to include/ and boundary.cu to src/ of miluphcuda, and recompile
-2. copy the binary to this directory
-3. provide the initial ring as viscous_ring.0000 (not included here) and start run.sh
+1. run create_ring.py to create viscous_ring.0000 (default settings: 4992 particles, spacing 0.03 R0, sml 0.09 R0)
+2. copy parameter.h to include/ and boundary.cu to src/ of miluphcuda, and recompile
+3. copy the binary to this directory and start run.sh
 
 last updated: 2026-12-05

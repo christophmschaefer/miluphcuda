@@ -4,7 +4,7 @@
 export LD_LIBRARY_PATH=/usr/local/cuda/lib64/:$LD_LIBRARY_PATH
 
 # set path to miluphcuda executable [change if necessary]
-MC=../../miluphcuda
+MC=../../build/miluphcuda
 
 # miluphcuda cmd line
 $MC -f rod.0000 -m material.cfg -I rk2_adaptive -Q 1e-5 -v -n 250 -t 3e-2 -H -A  1>miluphcuda.output 2>miluphcuda.error &

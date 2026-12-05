@@ -33,8 +33,10 @@ extern __device__ double dt;
 
 #if GHOST_BOUNDARIES
 /* these are the locations and the properties of the boundary walls */
+// walls x = -0.095 and y = -0.095, between the boundary particles (x, y <= -0.1) and the water (x, y >= -0.09)
+// of initial_particles.py
 const __device__ int numWalls = 2;
-__device__ double d[numWalls] = {0.0, 0.0};
+__device__ double d[numWalls] = {-0.095, -0.095};
 __device__ double nx[numWalls] = {1, 0};
 __device__ double ny[numWalls] = {0, 1};
 #if DIM == 3
