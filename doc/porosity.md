@@ -128,7 +128,8 @@ unloading, `internal_forces.cu`), so every compressive phase of a noisy flow com
 `PALPHA_ELASTIC_RELOADING`, a particle below the crush curve then compacts further whenever P > p_e. In
 `test_cases/porous_impact` (`PALPHA_ELASTIC_RELOADING 0`) kdk gives 1.7 times the compacted and 2.3 times the ejected
 mass of rk2_adaptive, while with `PALPHA_RETURN_MAPPING 1` both agree within 3 % (compacted) and 10 % (ejected mass).
-Use the return mapping with kdk; kdk prints a warning otherwise.
+Use the return mapping with kdk; kdk prints a warning otherwise. `test_cases/porous_shock` compares the variants with
+the analytical solution of a 1D compaction shock.
 
 **Return mapping (`PALPHA_RETURN_MAPPING 1`, cms_devel).** α is not integrated. For each evaluated state, α is
 determined from ρ and e: if the state with the distention α_hist of the last accepted step lies beyond the crush curve,
