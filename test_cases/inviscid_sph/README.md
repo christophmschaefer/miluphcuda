@@ -35,6 +35,12 @@ CUDA_DIR=/usr/local/cuda-12.8 GPU_ARCH=-arch=sm_61 ./build.sh     # or: ./build.
 
 `run.sh` runs rk2_adaptive with `-Q 1e-6`, writing to `run_inviscid/` and `run_standard/`. It should take well under a minute per run.
 
+With `-I kdk` (kdk_solid, since `INTEGRATE_ENERGY` is set) and the default time step criteria, `miluphcuda` needs 164
+steps to t = 0.2 and passes all checks (shock at 0.8495, post-shock density 0.268); with the compatible energy update
+(`KDK_COMPATIBLE_ENERGY`, `include/kdk.h`) the total energy is conserved to 5e-14 (December 2026). With the artificial
+viscosity of the second rhs at the predicted velocity v* instead of v^{n+1/2}, kdk and kdk_solid broke down at
+t = 0.006, see `src/kdk.cu`.
+
 ## What is checked
 
 `check.py` uses the last snapshot and prints PASS or FAIL for each check. It exits with status 1 if one fails.

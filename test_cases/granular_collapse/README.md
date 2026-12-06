@@ -104,10 +104,10 @@ With `INTEGRATOR=kdk` (for SOLID miluphcuda runs kdk_solid, see `src/kdk.cu`), r
 
 | scheme                    | h_wall [cm] | x_1cm [cm]  | rms [cm] |
 |---------------------------|-------------|-------------|----------|
-| constant alpha            | 9.99        | 36.6        | 0.20     |
+| constant alpha            | 9.99        | 37.2        | 0.21     |
 | INVISCID_SPH              | 9.99        | 41.0        | 0.53     |
 
-The same as with rk2_adaptive within 0.6 cm, all checks pass. Before kdk_solid, kdk excited the elastic waves
+The same as with rk2_adaptive within 0.2 cm, all checks pass. Before kdk_solid, kdk excited the elastic waves
 (amplification factor |R| > 1 per step): with INVISCID_SPH the deposit kept creeping (h_wall 7.97 cm), the checks
 catch this.
 

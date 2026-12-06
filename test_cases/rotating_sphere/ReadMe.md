@@ -20,6 +20,6 @@ take a look at **angular_momentum.png**.
 parameter.h uses TENSORIAL_CORRECTION_CONSERVE_ANGULAR_MOMENTUM 1 (which requires SHEPARD_CORRECTION 0) and run.sh
 the kick-drift-kick integrator (-I kdk, for SOLID miluphcuda runs kdk_solid, see src/kdk.cu). With this combination
 the total angular momentum is conserved up to round-off (relative change about 1e-13 after 100 outputs with 485
-particles; with kdk_solid 3e-15 to 4e-15, December 2026). With rk2_adaptive the relative change
+particles; with kdk_solid 2e-15 to 3e-15, December 2026). With rk2_adaptive the relative change
 is about 1e-6 (error of the time integration). With TENSORIAL_CORRECTION_CONSERVE_ANGULAR_MOMENTUM 0 the deviatoric
 stress exerts a net torque at the free surface, and about half of the angular momentum is lost.

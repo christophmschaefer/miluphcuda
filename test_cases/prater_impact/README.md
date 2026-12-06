@@ -126,23 +126,29 @@ t = 100 us, `-I kdk` (for SOLID miluphcuda runs kdk_solid, see `src/kdk.cu`), ab
 
 | run                                      | p/d            | D/d             | total energy, 1 us / 100 us |
 |------------------------------------------|----------------|-----------------|-----------------------------|
-| default time step                        | 2.15 (+3.6 %)  | 3.14 (-24 %)    | +5.2 % / +1.6 %             |
-| default and 3 runs with smaller steps    | 1.67 to 2.15   | 2.90 to 3.14    | -2.2 to +5.2 % / -5.8 to +1.6 % |
-|   at the contact (limit from de/dt)      |                |                 |                             |
+| default time step                        | 1.66 (-19.9 %) | 2.95 (-29 %)    | 4e-12 / 4e-15               |
+| earlier schemes, see below               | 1.59 to 2.15   | 2.90 to 3.14    |                             |
+
+The second row covers the runs with the second rhs of kdk_solid at the predicted velocity v* instead of v^{n+1/2}
+(before December 6, 2026): with the compatible energy update at the default time step (p/d 1.59, D/d 3.05, total
+energy 4e-12), and without it at the default time step and in 3 runs with smaller steps at the contact (limit from
+de/dt; total energy -2.2 to +5.2 % at 1 us, -5.8 to +1.6 % at 100 us).
 
 D/d fails: the crater is about 25 % narrower than in the experiment. This does not depend on the integrator:
 with dt <= 2e-8 s and 5e-9 s (`-M`) D/d was 3.19 and 3.08 at 20 us, when the diameter has reached its final value,
 and at 2 us the crater of kdk_solid with dt <= 5e-9 s agreed with rk2_adaptive (D/d 1.79 and 1.80, p/d 0.48 and
-0.48). p/d scatters by 0.5 between runs that differ only slightly in the time steps (the narrow cusp on the axis).
+0.48). p/d scatters by 0.5 between runs that differ only slightly in the time steps (the narrow cusp on the axis),
+and at the default time step it lies at the lower edge of the tolerance, so this check can go either way.
 The earlier reference of kdk (before kdk_solid, before the lateral shift of the target lattice), D/d = 3.98 at
 60 us, was probably widened by the excitation of the elastic waves by that scheme.
 With res 7, a target of 6 x 6 x 4 cm and sml 2.1 dx (kdk, before kdk_solid) the crater came out with D/d = 2.6
 (D from h(r) = 0) and a steep, thin ejecta curtain on the rim.
 
-The energy error of kdk_solid is of first order in dt: -0.43 % after 1 us with dt <= 5e-9 s, -2.0 % with
-dt <= 2e-8 s (rk2_adaptive: 1e-7). rk2_adaptive limits the time step to about 5e-10 s at the contact and to a few
-1e-9 s afterwards (`-Q 1e-4`, the default; with `-Q 1e-5` a few 1e-11 s); a run to 100 us would take more than a
-day here (estimate).
+With the compatible energy update (`KDK_COMPATIBLE_ENERGY` 1 in `include/kdk.h`, the default) kdk_solid conserves
+the total energy to round-off, at about 10 % more run time. Without it the energy error is of first order in dt (with
+v*: -0.43 % after 1 us with dt <= 5e-9 s, -2.0 % with dt <= 2e-8 s; rk2_adaptive: 1e-7). rk2_adaptive limits the
+time step to about 5e-10 s at the contact and to a few 1e-9 s afterwards (`-Q 1e-4`, the default; with `-Q 1e-5` a
+few 1e-11 s); a run to 100 us would take more than a day here (estimate).
 
 ## Set-up of Schaefer et al. (2016)
 
