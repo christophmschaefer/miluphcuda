@@ -15,6 +15,7 @@ LDFLAGS  = -lm
 
 GIT_VERSION := $(shell git describe --abbrev=4 --dirty --always --tags)
 
+#CUDA_DIR    = /usr/local/cuda-13.2
 CUDA_DIR    = /usr/local/cuda-12.8
 
 NVCC   = ${CUDA_DIR}/bin/nvcc
@@ -28,8 +29,11 @@ CUDA_LINK_FLAGS = -dlink
 CUDA_LINK_OBJ = $(OBJ_DIR)/cuLink.o
 
 
+
 # important: compute capability, corresponding to GPU model (e.g., -arch=sm_52 for 5.2)
-GPU_ARCH = -arch=sm_61
+GPU_ARCH = -arch=sm_80 #(for Slurm old cluster or a100 node)
+#GPU_ARCH = -arch=sm_120 #(for node rtx6k-shared)
+#GPU_ARCH = -arch=sm_52
 # (very) incomplete list:
 # compute capability    GPU models
 #                2.0    GeForce GTX 570, Quadro 4000
@@ -40,12 +44,14 @@ GPU_ARCH = -arch=sm_61
 #                5.2    GeForce GTX 970, GeForce GTX Titan X
 #                6.1    GeForce GTX 1080, GeForce GTX 1080 Ti
 
-
+opt_DIR=/rg/perets_prj/tamirmanoach/prj/opt
 CUDA_LIB      = ${CUDA_DIR}
-INCLUDE_DIRS += -I$(INC_DIR) -I$(CUDA_LIB)/include -I/usr/include/hdf5/serial -I/usr/lib/openmpi/include/
+INCLUDE_DIRS += -I$(INC_DIR) -I$(CUDA_LIB)/include -I/usr/include/hdf5/serial -I/usr/lib/openmpi/include/ -I${opt_DIR}/devel/libconfig/include -I${opt_DIR}/devel/hdf5/include
 # if you use HDF5 I/O use the first, otherwise the second:
-LDFLAGS      += -ccbin ${CC} -L$(CUDA_LIB)/lib64 -L/usr/lib/x86_64-linux-gnu/hdf5/serial -lcudart -lpthread -lconfig -lhdf5
+LDFLAGS      += -ccbin ${CC} -L$(CUDA_LIB)/lib64 -L/usr/lib/x86_64-linux-gnu/hdf5/serial -L${opt_DIR}/devel/hdf5/lib -L${opt_DIR}/devel/libconfig/lib -lcudart -lpthread -lconfig -lhdf5
 #LDFLAGS      += -ccbin ${CC} -L$(CUDA_LIB)/lib64 -lcudart -lpthread -lconfig
+
+
 
 
 # default target

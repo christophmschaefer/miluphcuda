@@ -21,7 +21,14 @@
  *
  */
 
+ 
 #include "parameter.h"
 
 __global__ void ParticleSinking(void);
+// T.M 2026-10-14: start
+#if PARTICLE_ACCRETION && UPDATE_SINK_VALUES
+__global__ void ProcessAccretionSheet(void);
+void initAccretionSheet(int maxParticles);
+void freeAccretionSheet(void);
+#endif// T.M 2026-10-14: end
 

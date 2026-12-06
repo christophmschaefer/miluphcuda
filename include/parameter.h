@@ -37,11 +37,11 @@
 // add additional point masses to the simulation, read from file <filename>.mass
 // format is location velocities mass r_min r_max, where location and velocities are vectors with size DIM and
 // r_min/r_max are min/max distances of sph particles to the bodies before they are taken out of the simulation
-#define GRAVITATING_POINT_MASSES 0
+#define GRAVITATING_POINT_MASSES 1
 
 // sink particles (set point masses to be sink particles)
-#define PARTICLE_ACCRETION 0 // check if particle is bound to one of the sink particles (crossed the accretion radius, rmin); if also UPDATE_SINK_VALUES 1: particle is accreted and ignored afterwards, else: continues orbiting without being accreted
-#define UPDATE_SINK_VALUES 0 // add to sink the quantities of the accreted particle: mass, velocity and COM
+#define PARTICLE_ACCRETION 1 // check if particle is bound to one of the sink particles (crossed the accretion radius, rmin); if also UPDATE_SINK_VALUES 1: particle is accreted and ignored afterwards, else: continues orbiting without being accreted
+#define UPDATE_SINK_VALUES 1 // add to sink the quantities of the accreted particle: mass, velocity and COM
 
 // integrate the energy equation
 // when setting up a SOLID simulation with Tillotson or ANEOS, it must be set to 1
@@ -77,7 +77,7 @@
 // after a per-material transition time, the EOS is switched to a low-sound-speed
 // linear medium so that the CFL condition allows much larger timesteps.
 // Only meaningful for the late stage of low-velocity granular flow.
-#define FAST_INTEGRATION_SCHEME 1
+#define FAST_INTEGRATION_SCHEME 0 //T.M ???? 1 -> 0
 
 
 // Choose the SPH representation to solve the momentum and energy equation:
@@ -96,7 +96,7 @@
 // standard SPH alpha/beta viscosity
 #define ARTIFICIAL_VISCOSITY 1
 // Balsara switch: lowers the artificial viscosity in regions without shocks
-#define BALSARA_SWITCH 0
+#define BALSARA_SWITCH 1
 
 // INVISCID SPH (see Cullen & Dehnen paper)
 #define INVISCID_SPH 0
@@ -159,14 +159,14 @@
 //             - DAMAGE_ACTS_ON_S is not reasonable for this model, since the limiting of S already depends on damage.
 //       If you want to additionally model the influence of some (single) melt energy on the yield strength, then activate
 //       COLLINS_PLASTICITY_INCLUDE_MELT_ENERGY, which adds a factor (1-e/e_melt) to the yield strength.
-#define COLLINS_PLASTICITY 0
-#define COLLINS_PLASTICITY_INCLUDE_MELT_ENERGY 0
+#define COLLINS_PLASTICITY 1
+#define COLLINS_PLASTICITY_INCLUDE_MELT_ENERGY 1
 
 //   (5) Simplified version of COLLINS_PLASTICITY, which uses only the Lundborg strength representation (Y_i above).
 //       For more detailed modeling including crack growth (FRAGMENTATION) use the regular COLLINS_PLASTICITY above.
 //       Unlike in (4), Y decreases to zero for p < 0 (with slope = 1, i.e., zero at -cohesion).
 //       In addition, a negative-pressure cap limits negative pressures to the zero of the yield strength curve (at -cohesion).
-#define COLLINS_PLASTICITY_SIMPLE 1
+#define COLLINS_PLASTICITY_SIMPLE 0 //T.M ??? 1 -> 0
 
 // Additional strength reduction for low-density states (below the reference density). For most plasticity models this
 // is done by reducing the cohesion, and by that the whole yield envelope. For COLLINS_PLASTICITY only the damaged
@@ -184,8 +184,8 @@
 
 // Porosity models:
 // p-alpha model implemented following Jutzi (200x); if in doubt activate both of the following options
-#define PALPHA_POROSITY 1         // pressure depends on distention
-#define STRESS_PALPHA_POROSITY 1  // deviatoric stress is also affected by distention
+#define PALPHA_POROSITY 0         // pressure depends on distention
+#define STRESS_PALPHA_POROSITY 0  // deviatoric stress is also affected by distention
 // The factor f (Jutzi et al. 2008, eq. 44) relates the velocity divergence of the matrix to that
 // of the porous material. Jutzi applies it to the whole of Hooke's law, including the Jaumann
 // rotation terms (his eqs. 45/48). Set to 0 to apply f only to the volumetric part, which leaves
@@ -202,19 +202,19 @@
 // max number of activation thresholds per particle, only required for FRAGMENTATION, otherwise set to 1
 #define MAX_NUM_FLAWS 1
 // maximum number of interactions per particle -> fixed array size
-#define MAX_NUM_INTERACTIONS 256
+#define MAX_NUM_INTERACTIONS 512
 
 // if VARIABLE_SML is set, the smoothing length (sml) is not fixed in time - choose either:
 //   FIXED_NOI for a fixed number of interaction partners, following the ansatz by Hernquist & Katz (1989)
 //   or
 //   INTEGRATE_SML if you want to additionally integrate an ODE for the sml, following the ansatz by Benz:
 //                 d sml / dt  = sml/DIM * 1/rho  \nabla velocity
-#define VARIABLE_SML 1
+#define VARIABLE_SML 0
 #define FIXED_NOI 0
-#define INTEGRATE_SML 1
+#define INTEGRATE_SML 0
 // read sml for each particle from input file (instead of using a single, material-specific one from material.cfg)
 // (if VARIABLE_SML is not set the individual smls remain constant)
-#define READ_INITIAL_SML_FROM_PARTICLE_FILE 1
+#define READ_INITIAL_SML_FROM_PARTICLE_FILE 0
 
 // correction terms for sml calculation (warning: experimental)
 // adds gradient of the smoothing length to continuity equation, equation of motion, energy equation
@@ -228,7 +228,7 @@
 // one particle (given by MAX_NUM_INTERACTIONS), then its smoothing length will be set to 0
 // and the simulation continues. It will be announced on *stdout* when this happens
 // if set to 0, the simulation stops in such a case unless DEAL_WITH_TOO_MANY_INTERACTIONS is used
-#define TOO_MANY_INTERACTIONS_KILL_PARTICLE 1
+#define TOO_MANY_INTERACTIONS_KILL_PARTICLE 0
 // important switch: if the simulations yields at some point too many interactions for
 // one particle (given by MAX_NUM_INTERACTIONS), then its smoothing length will be lowered until
 // the interactions are lower than MAX_NUM_INTERACTIONS
@@ -245,8 +245,8 @@
 
 // IO options
 #define HDF5IO 1    // use HDF5 (needs libhdf5-dev and libhdf5)
-#define MORE_OUTPUT 1   //produce additional output to HDF5 files: p_max, p_min, rho_max, rho_min
-#define MORE_ANEOS_OUTPUT 0 // produce additional output to HDF5 files: T, cs, entropy, phase-flag; set only if you use the ANEOS EoS; currently not supported for porosity + ANEOS
+#define MORE_OUTPUT 0   //produce additional output to HDF5 files: p_max, p_min, rho_max, rho_min
+#define MORE_ANEOS_OUTPUT 1 // produce additional output to HDF5 files: T, cs, entropy, phase-flag; set only if you use the ANEOS EoS; currently not supported for porosity + ANEOS
 #define OUTPUT_GRAV_ENERGY 0    // compute and output gravitational energy (at times when output files are written); of all SPH particles (and also w.r.t. gravitating point masses and between them); direct particle-particle summation, not tree; option exists to control costly computation for high particle numbers
 #define BINARY_INFO 0   // generates additional output file (binary_system.log) with info regarding binary system: semi-major axis, eccentricity if GRAVITATING_POINT_MASSES == 1
 

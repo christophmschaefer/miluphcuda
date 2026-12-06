@@ -1024,6 +1024,24 @@ void read_particles_from_file(File inputFile)
         for (i = 0; i < my_anop; i++) {
             pointmass_host.rmax[i] = x[i];
         }
+	// T.M 2026-10-15: start // sink spin (older checkpoints have no /spin -> it stays at the zero set at allocation)
+        {
+            double *s = (double *) malloc(sizeof(double) * my_anop * 3);
+            hid_t spin_id = H5Dopen(file_id, "/spin", H5P_DEFAULT);
+            if (spin_id < 0) {
+                fprintf(stdout, "No /spin in point mass file, sink spin starts at zero.\n");
+            } else {
+                status = H5Dread(spin_id, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, s);
+                status = H5Dclose(spin_id);
+                for (i = 0; i < my_anop; i++) {
+                    pointmass_host.spinx[i] = s[3*i];
+                    pointmass_host.spiny[i] = s[3*i+1];
+                    pointmass_host.spinz[i] = s[3*i+2];
+                }
+            }
+            free(s);
+        }
+        // T.M 2026-10-15: end
         free(x);
 
         // read feels_particles flag
@@ -1760,7 +1778,8 @@ void write_particles_to_file(File file) {
 #endif
         totalmass += pointmass_host.m[i];
         totalkineticenergy += pointmass_host.m[i] * v;
-#if DIM == 2
+/* // T.M 2026-10-15: start
+ #if DIM == 2
         binaryangularmomentum[0] += pointmass_host.m[i] * (pointmass_host.x[i]*pointmass_host.vy[i] - pointmass_host.y[i]*pointmass_host.vx[i]);
         totalangularmomentum[0] += binaryangularmomentum[0];
 #elif DIM > 2
@@ -1772,6 +1791,23 @@ void write_particles_to_file(File file) {
         totalangularmomentum[2] += binaryangularmomentum[2];
 #endif
     }
+*/
+#if DIM == 2
+        binaryangularmomentum[0] += pointmass_host.m[i] * (pointmass_host.x[i]*pointmass_host.vy[i] - pointmass_host.y[i]*pointmass_host.vx[i]);
+        totalangularmomentum[0] += pointmass_host.spinz[i];   // T.M 2026-10: sink spin (2D: z only)
+#elif DIM > 2
+        binaryangularmomentum[0] += pointmass_host.m[i] * (pointmass_host.y[i]*pointmass_host.vz[i] - pointmass_host.z[i]*pointmass_host.vy[i]);
+        binaryangularmomentum[1] += pointmass_host.m[i] * (pointmass_host.z[i]*pointmass_host.vx[i] - pointmass_host.x[i]*pointmass_host.vz[i]);
+        binaryangularmomentum[2] += pointmass_host.m[i] * (pointmass_host.x[i]*pointmass_host.vy[i] - pointmass_host.y[i]*pointmass_host.vx[i]);
+        totalangularmomentum[0] += pointmass_host.spinx[i];   // T.M 2026-10: sink spin
+        totalangularmomentum[1] += pointmass_host.spiny[i];
+        totalangularmomentum[2] += pointmass_host.spinz[i];
+#endif
+    }
+    // T.M 2026-10: add the point masses' orbital L ONCE. It used to be added cumulatively inside the
+    // loop (total += running sum), which double-counts as soon as there are 2+ point masses.
+    for (d = 0; d < DIM; d++) totalangularmomentum[d] += binaryangularmomentum[d];
+    // T.M 2026-10-15: end
     for (d=0; d<DIM; d++) {
         totalDL += diskangularmomentum[d]*diskangularmomentum[d];
         totalBL += binaryangularmomentum[d]*binaryangularmomentum[d];
@@ -2204,6 +2240,9 @@ void write_particles_to_file(File file) {
             j = p_host.materialId[i];
             if( g_eos_is_aneos[j] == TRUE ) {
                 aneos_i_rho = array_index_host(p_host.rho[i], g_aneos_rho[j], g_aneos_n_rho[j]);
+                // T.M 2026-10-29: start 
+                int aneos_i_rho_raw = aneos_i_rho;   //unclamped index for the phase lookup (it handles rho outside the table itself; the clamped index made it exit(1))
+                // T.M 2026-10-29: end
                 if (aneos_i_rho < 0) {
                     aneos_i_rho = (p_host.rho[i] < g_aneos_rho[j][0]) ? 0 : g_aneos_n_rho[j] - 2;
                 }
@@ -2224,14 +2263,20 @@ void write_particles_to_file(File file) {
                     /* e below table minimum: clamp to cold curve */
                     aneos_i_e = 0;
                     //x_aneos_phase_flag[i] = discrete_value_table_lookup_from_matrix(p_host.rho[i], p_host.e[i], g_aneos_phase_flag[j], g_aneos_rho[j], g_aneos_e[j], aneos_i_rho, aneos_i_e, g_aneos_n_rho[j], g_aneos_n_e[j], i);
-                    x_aneos_phase_flag[i] = discrete_value_table_lookup_from_matrix(p_host.rho[i], g_aneos_e[j][0], g_aneos_phase_flag[j], g_aneos_rho[j], g_aneos_e[j], aneos_i_rho, aneos_i_e, g_aneos_n_rho[j], g_aneos_n_e[j], i);
+                    // T.M 2026-10-29: start
+                    //x_aneos_phase_flag[i] = discrete_value_table_lookup_from_matrix(p_host.rho[i], g_aneos_e[j][0], g_aneos_phase_flag[j], g_aneos_rho[j], g_aneos_e[j], aneos_i_rho, aneos_i_e, g_aneos_n_rho[j], g_aneos_n_e[j], i);
+                    x_aneos_phase_flag[i] = discrete_value_table_lookup_from_matrix(p_host.rho[i], g_aneos_e[j][0], g_aneos_phase_flag[j], g_aneos_rho[j], g_aneos_e[j], aneos_i_rho_raw, aneos_i_e, g_aneos_n_rho[j], g_aneos_n_e[j], i);
+                    // T.M 2026-10-29: end
 
                 } else {
                     /* normal case: rho and e within table */
                     x_aneos_T[i]       = bilinear_interpolation_from_matrix(p_host.rho[i], p_host.e[i], g_aneos_T[j], g_aneos_rho[j], g_aneos_e[j], aneos_i_rho, aneos_i_e, g_aneos_n_rho[j], g_aneos_n_e[j], i);
                     x_aneos_cs[i]      = bilinear_interpolation_from_matrix(p_host.rho[i], p_host.e[i], g_aneos_cs[j], g_aneos_rho[j], g_aneos_e[j], aneos_i_rho, aneos_i_e, g_aneos_n_rho[j], g_aneos_n_e[j], i);
                     x_aneos_entropy[i] = bilinear_interpolation_from_matrix(p_host.rho[i], p_host.e[i], g_aneos_entropy[j], g_aneos_rho[j], g_aneos_e[j], aneos_i_rho, aneos_i_e, g_aneos_n_rho[j], g_aneos_n_e[j], i);
-                    x_aneos_phase_flag[i] = discrete_value_table_lookup_from_matrix(p_host.rho[i], p_host.e[i], g_aneos_phase_flag[j], g_aneos_rho[j], g_aneos_e[j], aneos_i_rho, aneos_i_e, g_aneos_n_rho[j], g_aneos_n_e[j], i);
+                    // T.M 2026-10-29: start
+                    //x_aneos_phase_flag[i] = discrete_value_table_lookup_from_matrix(p_host.rho[i], p_host.e[i], g_aneos_phase_flag[j], g_aneos_rho[j], g_aneos_e[j], aneos_i_rho, aneos_i_e, g_aneos_n_rho[j], g_aneos_n_e[j], i);
+                    x_aneos_phase_flag[i] = discrete_value_table_lookup_from_matrix(p_host.rho[i], p_host.e[i], g_aneos_phase_flag[j], g_aneos_rho[j], g_aneos_e[j], aneos_i_rho_raw, aneos_i_e, g_aneos_n_rho[j], g_aneos_n_e[j], i);
+                    // T.M 2026-10-29: end
                 }
             }
             else {
@@ -2931,6 +2976,25 @@ void write_particles_to_file(File file) {
 
         status = H5Dwrite(rmax_id, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, x);
         status = H5Dclose(rmax_id);
+	// T.M 2026-10-15: start
+        /* T.M 2026-10: sink spin, shape (numberOfPointmasses, 3) */
+        {
+            hsize_t sdims[2] = {(hsize_t) numberOfPointmasses, 3};
+            hid_t spin_space = H5Screate_simple(2, sdims, NULL);
+            hid_t spin_id = H5Dcreate2(file_id, "/spin", H5T_NATIVE_DOUBLE, spin_space,
+                    H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+            double *s = (double *) malloc(sizeof(double) * numberOfPointmasses * 3);
+            for (i = 0; i < numberOfPointmasses; i++) {
+                s[3*i]   = pointmass_host.spinx[i];
+                s[3*i+1] = pointmass_host.spiny[i];
+                s[3*i+2] = pointmass_host.spinz[i];
+            }
+            status = H5Dwrite(spin_id, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, s);
+            status = H5Dclose(spin_id);
+            status = H5Sclose(spin_space);
+            free(s);
+        }
+        // T.M 2026-10-15: end
 
         free(x);
 
@@ -3127,6 +3191,11 @@ void copyToHostAndWriteToFile(int timestep, int lastTimestep)
     cudaVerify(cudaMemcpy(pointmass_host.m, pointmass_device.m, memorySizeForPointmasses, cudaMemcpyDeviceToHost));
     cudaVerify(cudaMemcpy(pointmass_host.rmin, pointmass_device.rmin, memorySizeForPointmasses, cudaMemcpyDeviceToHost));
     cudaVerify(cudaMemcpy(pointmass_host.rmax, pointmass_device.rmax, memorySizeForPointmasses, cudaMemcpyDeviceToHost));
+    // T.M 2026-10-15: start
+    cudaVerify(cudaMemcpy(pointmass_host.spinx, pointmass_device.spinx, memorySizeForPointmasses, cudaMemcpyDeviceToHost));
+    cudaVerify(cudaMemcpy(pointmass_host.spiny, pointmass_device.spiny, memorySizeForPointmasses, cudaMemcpyDeviceToHost));
+    cudaVerify(cudaMemcpy(pointmass_host.spinz, pointmass_device.spinz, memorySizeForPointmasses, cudaMemcpyDeviceToHost));
+    // T.M 2026-10-15: end
 #endif // GRAVITATING_POINT_MASSES
 
     cudaVerify(cudaMemcpy(p_host.x, p_device.x, memorySizeForTree, cudaMemcpyDeviceToHost));

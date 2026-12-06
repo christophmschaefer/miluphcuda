@@ -204,6 +204,11 @@ void initIntegration()
     cudaVerify(cudaMemcpyToSymbol(pointmass_rhs, &pointmass_device, sizeof(struct Pointmass)));
 
     cudaVerifyKernel((initializeSoundspeed<<<numberOfMultiprocessors*4, NUM_THREADS_512>>>()));
+// T.M 2026-10-14: start
+#if PARTICLE_ACCRETION && UPDATE_SINK_VALUES
+    initAccretionSheet(maxNumberOfParticles);   // TM: allocate the accretion sheet once
+#endif // T.M 2026-10-14: end
+
 }
 
 
@@ -212,6 +217,11 @@ void afterIntegrationStep(void)
 {
 #if PARTICLE_ACCRETION
     cudaVerifyKernel((ParticleSinking<<<numberOfMultiprocessors*4, NUM_THREADS_PRESSURE>>>()));
+    // T.M 2026-10-14: start
+    #if UPDATE_SINK_VALUES
+    cudaVerifyKernel((ProcessAccretionSheet<<<1, 1>>>()));   // TM: 1 block x 1 thread -> no race
+#endif // T.M 2026-10-14: end
+
 #endif
 
 #if MORE_OUTPUT
@@ -227,6 +237,11 @@ void endIntegration(void)
 
     // free memory
     cudaVerify(cudaFree(minxPerBlock));
+    // T.M 2026-10-14: start
+#if PARTICLE_ACCRETION && UPDATE_SINK_VALUES
+    freeAccretionSheet();   // TM
+#endif // T.M 2026-10-14: end
+
     cudaVerify(cudaFree(maxxPerBlock));
 #if DIM > 1
     cudaVerify(cudaFree(minyPerBlock));
