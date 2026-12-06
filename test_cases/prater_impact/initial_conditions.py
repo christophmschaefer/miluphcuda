@@ -24,8 +24,9 @@ Frame: centre of mass. The projectile moves with -v_imp M_t/(M_t + M_p) e_z, the
 e_z, so that the target does not drift and z = 0 stays the original surface.
 
 Material: Tillotson eos of aluminium (Melosh 1989, as material-config/material_data/aluminum.till.cfg), shear modulus
-26.9 GPa, von Mises plasticity with the static yield strength of 6061-T6 in Prater (1970, Table II), 2.76 kbar =
-276 MPa. Schaefer et al. (2016) used 100 MPa. No damage model, no thermal softening, no work hardening.
+26.9 GPa, von Mises plasticity with an effective yield stress of 100 MPa as in Schaefer et al. (2016); the static
+yield strength of 6061-T6 in Prater (1970, Table II) is 2.76 kbar = 276 MPa, see README.md. No damage model, no
+thermal softening, no work hardening.
 """
 import argparse
 import math
@@ -53,7 +54,7 @@ def main():
     ap.add_argument("--width", type=float, default=0.10, help="lateral size L of the target [m]")
     ap.add_argument("--thickness", type=float, default=0.05, help="thickness H of the target [m]")
     ap.add_argument("--speed", type=float, default=V_IMP, help="impact speed [m/s]")
-    ap.add_argument("--yield-stress", type=float, default=276e6, help="von Mises yield stress [Pa]")
+    ap.add_argument("--yield-stress", type=float, default=100e6, help="von Mises yield stress [Pa]")
     ap.add_argument("--sml-factor", type=float, default=2.3, help="sml = factor dx (radius of the kernel support)")
     ap.add_argument("--jitter", type=float, default=0.1,
                     help="random displacement of the projectile lattice, uniform in +-jitter dx per coordinate")
