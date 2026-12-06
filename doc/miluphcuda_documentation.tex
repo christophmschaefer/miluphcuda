@@ -75,7 +75,9 @@ models, the SPH discretization including the tensorial correction, the time inte
 compile-time switches that select the individual parts are given in \code{typewriter} font; they are listed in
 \code{doc/compile-time-options.md}. How to install and run the code, the command-line options, the file formats, and
 the material config file are described in the Markdown files in \code{doc/} and in
-\code{material-config/CREATE-MATERIAL-CONFIG.md}.
+\code{material-config/CREATE-MATERIAL-CONFIG.md}. Section~\ref{sec:timeint} compares the time integrators with their
+advantages and disadvantages, and Sect.~\ref{sec:switches} explains every switch of \code{include/parameter.h} with
+the equations it selects and the reason for it.
 \end{abstract}
 
 \tableofcontents
@@ -100,7 +102,8 @@ equations of state and material models can interact. Self-gravity is computed wi
 soil model (Samuel Scherrer), Johnson-Cook model (Janka Werner), porosity models (Oliver Wandel), ANEOS support,
 Collins and Mohr-Coulomb strength models, low-density weakening, rk2 integrator settings (Christoph Burger),
 Drucker-Prager model, Navier-Stokes equation, tensorial correction, fast integration scheme, return mapping of the
-p-alpha model, kick-drift-kick integrator (Christoph Sch\"afer). See \code{README.md} for the list of developers.
+p-alpha model, kick-drift-kick integrators and compatible energy update, density diffusion, virtual walls, nonlinear
+failure envelope (Christoph Sch\"afer). See \code{README.md} for the list of developers.
 
 \paragraph{Notation.} Particles are labelled $i$ and $j$, Greek indices denote spatial coordinates and run from 1 to
 $D$ (the dimension), and the Einstein summation convention applies to them. $\vec x_{ij} = \vec x_i - \vec x_j$,
@@ -383,6 +386,12 @@ $p \geq -p_\mathrm{t}$ are not changed.
 \sw{COLLINS\_PLASTICITY\_SIMPLE} uses only the Lundborg curve for $p > 0$, $Y = c + p$ for $-c < p \leq 0$, $Y = 0$
 below, and caps negative pressures at $p \geq -c$. It is not combined with the damage model.
 
+With \sw{MURDOCH\_ENVELOPE}, the yield curve is replaced by the nonlinear Mohr-Coulomb envelope of
+\citet{maksimovic1989} as used by \citet{murdoch2026}, with friction angles $\phi_0$ at low and $\phi_\infty$ at high
+normal stress; the yield strength is the radius of the largest Mohr circle below the envelope. With
+\sw{YIELD\_SMOOTHED\_PRESSURE}, $Y$ is evaluated with the kernel-averaged pressure of the neighbours of the same
+material. Both are described with their equations in Sect.~\ref{sec:switches}.
+
 \subsection{Low-density weakening}
 With \sw{LOW\_DENSITY\_WEAKENING}, the cohesion (for von Mises: the yield strength; for Collins: the damaged cohesion)
 is multiplied by
@@ -558,6 +567,7 @@ is used, with density-dependent compressive, tensile and shear strength.
 %==============================================================================
 
 \subsection{Kernels}
+\label{sec:kernels}
 The kernel is chosen at run time with \code{-k}. With $q = r/h$ and $(\cdot)_+ = \max(0,\cdot)$:
 
 \paragraph{Cubic spline} \citep{1985A&A...149..135M}, \code{cubic\_spline} (default),
@@ -607,6 +617,9 @@ partners are found with the Barnes-Hut tree; their number is limited by \sw{MAX\
 \end{equation}
 \citep{randles:1996}. With \sw{TENSORIAL\_CORRECTION\_FOR\_DRHODT}, $\gradW$ is replaced by the corrected gradient
 $\mathsf{B}_i\gradW$ (Sect.~\ref{sec:tc}), and $\varrho_j$ by $\tilde\varrho_{ij}$, eq.~(\ref{eq:tcrho}).
+With \sw{DENSITY\_DIFFUSION}, the $\delta$-SPH diffusion term of \citet{molteni2009} with the renormalized density
+gradient of \citet{antuono2010} is added, which damps density and pressure noise at the particle scale but leaves
+linear (hydrostatic) density fields unchanged (Sect.~\ref{sec:switches}).
 
 \subsection{Momentum equation}
 \label{sec:momentum}
@@ -714,49 +727,287 @@ particle geometry, which leads to a collapse of the time step.
 
 %==============================================================================
 \section{Time integration}
+\label{sec:timeint}
 %==============================================================================
 
-\subsection{Integrators}
-The integrator is chosen with \code{-I}. All integrators advance positions, velocities, density, energy, smoothing
-length, deviatoric stress, damage, distention, and plastic and total strain.
+\subsection{The semi-discrete system}
+After the SPH discretization, every particle carries the state
+\begin{equation}
+ y_i = \left(\vec x_i, \vec v_i, \varrho_i, e_i, h_i, S_i^{\alpha\beta}, D_i, \alpha_i,
+  \varepsilon_{\mathrm{p},i}, \varepsilon_{\mathrm{tot},i}, \alpha_{\mathrm{AV},i}, \ldots\right),
+\end{equation}
+where only the quantities selected by the compile-time switches are present, and the system of ordinary differential
+equations $\dd y/\dd t = f(y)$ has to be integrated. One evaluation of $f$ is called a right-hand side (rhs) evaluation
+in the following; it is by far the most expensive part of a step (neighbour search, two to four loops over all
+interaction partners, tree gravity). The cost of an integrator is therefore measured in rhs evaluations per step, its
+usefulness by the step size it allows and by what it conserves.
 
-\paragraph{\code{rk2\_adaptive}} (default). Each step uses three right-hand side evaluations
-$k_1 = f(y_n)$, $k_2 = f(y_n + \frac{\Delta t}{2}k_1)$, $k_3 = f(y_n - \Delta t\,k_1 + 2\Delta t\,k_2)$ and
-advances with the third-order combination $y_{n+1} = y_n + \frac{\Delta t}{6}(k_1 + 4k_2 + k_3)$. The difference to
-the second-order midpoint solution $y_n + \Delta t\,k_2$ is the error estimate. The maximum relative error of the
-positions (relative to $\max(|\Delta\vec x|, 0.1\,h)$), velocities, densities and energies, divided by the accuracy
-$\epsilon$ (\code{-Q}), decides whether the step is accepted. The new step is
-$\Delta t_\mathrm{new} = 0.9\,\Delta t\,E^{-0.3}$ after an accepted and $\max(0.1, 0.9E^{-0.25})\Delta t$ after a
-rejected step, with $E$ the normalized error, and is additionally limited by the Courant condition and by the damage
-change (and optionally by the accelerations, the pressure change and the change of $\alpha$), see
-\code{include/rk2adaptive.h}.
+The rhs does not only compute derivatives, it also modifies the state on which it acts: the plasticity models scale
+$S^{\alpha\beta}$ back onto the yield surface, the damage is limited, the distention follows from the return mapping
+(\sw{PALPHA\_RETURN\_MAPPING}), boundary conditions set positions and velocities, and particles may be deactivated.
+These operations are projections, not rates. All integrators keep the projected state, so that what an integrator
+does to the projected quantities (in particular to $S^{\alpha\beta}$ at the yield surface) is part of its properties.
+Particles are removed at gravitating point masses only after a complete, accepted step
+(Sect.~\ref{sec:pointmasses}), so that all rhs evaluations of a step see the same set of particles.
 
-\paragraph{\code{kdk}} (kick-drift-kick, leapfrog). With one right-hand side evaluation per step,
+The integrator is chosen at run time with \code{-I}. Table~\ref{tab:integrators} summarizes the properties; the
+following subsections give the schemes and their advantages and disadvantages.
+
+\paragraph{Linear stability for waves.} The step size of explicit SPH is limited by sound and elastic waves. For an
+undamped wave mode with frequency $\omega$, e.g.\ $\dot v = -\omega S$, $\dot S = \omega v$ for an elastic shear
+wave, each scheme multiplies the amplitude per step by a factor $R(\omega\Delta t)$. Schemes with $|R| > 1$ amplify
+waves and rely on the artificial viscosity to keep the shortest wavelengths damped; schemes with $|R| < 1$ damp
+waves numerically; $|R| = 1$ is neutral. With $\theta = \omega\Delta t$, the Courant condition corresponds to
+$\theta = \mathcal O(1)$ for the shortest waves resolved by the particles.
+
+\begin{table}[htb]
+\centering
+\small
+\caption{Integrators of miluphcuda (\code{-I}). rhs: right-hand side evaluations per step. $|R|$: amplification
+of an undamped wave per step, $\theta = \omega\Delta t$. Angular momentum and energy: conservation by the time
+integration, provided the spatial discretization conserves them (see text).}
+\label{tab:integrators}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{L{1.9cm} L{1.4cm} L{1.1cm} L{2.5cm} L{2.4cm} L{2.0cm} L{2.6cm}}
+\toprule
+name & order & rhs & time step & $|R|$ (waves) & angular momentum & total energy \\
+\midrule
+\code{euler} & 1 & 1 & fixed (\code{-M}) & $\sqrt{1+\theta^2}$ & drift $\mathcal O(\Delta t)$ & drift $\mathcal O(\Delta t)$ \\
+\code{euler\_pc} & 2 & 2 & Courant, forces, relative changes & $1+\theta^4/8$ & drift $\mathcal O(\Delta t^2)$ & drift $\mathcal O(\Delta t^2)$ \\
+\code{monaghan\_pc} & 2 & 2 & as \code{euler\_pc} & $1+\theta^4/8$ & drift $\mathcal O(\Delta t^2)$ & drift $\mathcal O(\Delta t^2)$ \\
+\code{heun\_rk4} & 2 (SPH), 4 (point m.) & 2 & as \code{euler\_pc} & $1+\theta^4/8$ & drift $\mathcal O(\Delta t^2)$ & drift $\mathcal O(\Delta t^2)$ \\
+\code{rk2\_adaptive} & 2(3) & 3 (+ rejected) & error control, Courant, damage & $1-\theta^4/24$ (damping) & controlled by \code{-Q} & controlled by \code{-Q} \\
+\code{kdk} & 2 (1 for velocity-dep.\ forces) & 1 & Courant, forces, damage, $\alpha$ & 1 for $\theta<2$ (positions only), $>1$ for $S$, $\varrho$, $e$ & exact (round-off) & HYDRO without $\varrho$, $e$ integration: bounded \\
+\code{kdk\_solid} & 2 (1 for velocity-dep.\ forces) & 2 & as \code{kdk} & 1 for $\theta < 2$ & exact (round-off) & exact (round-off) with \sw{KDK\_COMPATIBLE\_ENERGY} (default), else $\mathcal O(\Delta t)$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Euler (\code{euler})}
+\begin{equation}
+ y^{n+1} = y^n + \Delta t\,f(y^n),
+\end{equation}
+with a fixed time step given with \code{-M}. One rhs per step.
+
+\textit{Advantages:} cheapest step, simplest code path; useful to test a new rhs term, because every quantity
+changes by exactly $\Delta t$ times its rate. \textit{Disadvantages:} first order; for every undamped wave
+$|R|^2 = 1+\theta^2 > 1$, i.e.\ the scheme is unconditionally unstable for sound and elastic waves and is stabilized
+only by dissipation. No time step control. Use only for tests, never for production runs.
+
+\subsection{Predictor-corrector schemes (\code{euler\_pc}, \code{monaghan\_pc})}
+\code{euler\_pc} is Heun's method (improved Euler, trapezoidal predictor-corrector),
+\begin{equation}
+ y^* = y^n + \Delta t\,f(y^n), \qquad
+ y^{n+1} = y^n + \frac{\Delta t}{2}\left[f(y^n) + f(y^*)\right],
+\end{equation}
+\code{monaghan\_pc} the explicit midpoint method with a predictor half step,
+\begin{equation}
+ y^{n+1/2} = y^n + \frac{\Delta t}{2}\,f(y^n), \qquad y^{n+1} = y^n + \Delta t\,f(y^{n+1/2}).
+\end{equation}
+Both are second order with two rhs per step and have, for linear problems, the same stability polynomial
+$R = 1 + z + z^2/2$, i.e.\ $|R|^2 = 1 + \theta^4/4$ for undamped waves: a weak amplification of order $\theta^4$ per
+step that has to be removed by the artificial viscosity.
+
+The time step is set before each step,
+\begin{equation}
+ \Delta t = \min\left(C\min_i\frac{h_i}{c_{\mathrm{s},i} + v_{\mathrm{AV},i}},\ F\min_i\sqrt{\frac{h_i}{|\vec a_i|}},\
+ \min_{i,q}\, s\,\frac{|q_i| + q_\mathrm{min}}{|\dot q_i|}\right),
+\end{equation}
+with the signal velocity of the artificial viscosity $v_{\mathrm{AV},i} = 1.2\,\alpha c_{\mathrm{s},i} + \beta
+\max_j\mu_{ij}$ (material $\alpha$, $\beta$, also with \sw{INVISCID\_SPH}, see below), and the relative change of
+every integrated quantity $q \in \{S^{\alpha\beta}, \varrho, e, D, \alpha, \alpha_\mathrm{AV}, \ldots\}$ limited by
+the safety factor $s$ with the floors $q_\mathrm{min}$ from \code{pc\_values.dat}. With \sw{INVISCID\_SPH} the floor
+of $\alpha_\mathrm{AV}$ is at least \code{INVISCID\_SPH\_DT\_ALPHAMIN} ($10^{-2}$) times the material $\alpha$, since
+$\alpha_{\mathrm{AV},i} = 0$ with a non-zero rate would otherwise give $\Delta t = 0$. For the p-alpha model, the
+predictor step is repeated with a smaller step as long as the pressure changes by more than allowed
+(\code{pressureChangeCheck}), to follow the crush curve.
+
+\textit{Advantages:} robust, second order, cheap (two rhs), the relative-change criteria protect against
+over-shooting of individual quantities (e.g.\ negative densities or energies). \textit{Disadvantages:} no error
+estimate, i.e.\ the accuracy is not controlled; slight amplification of waves; angular momentum and energy drift
+with $\Delta t^2$; the relative criteria can become very restrictive for quantities that pass through zero (handled
+by the floors $q_\mathrm{min}$, which depend on the units).
+
+\subsection{Coupled Heun/RK4 (\code{heun\_rk4})}
+For simulations with gravitating point masses: the SPH particles are integrated with Heun's method as in
+\code{euler\_pc}, the point masses with a fourth-order Runge-Kutta scheme, which resolves their orbits with much
+higher accuracy at the same step. \textit{Advantage:} accurate orbits of binaries or planets embedded in a disc or a
+debris cloud at the cost of the SPH step. \textit{Disadvantage:} the SPH part has the properties of
+\code{euler\_pc}; the coupling between the two schemes is only of second order.
+
+\subsection{Adaptive Runge-Kutta (\code{rk2\_adaptive}, default)}
+Each step uses three rhs evaluations,
+\begin{equation}
+ k_1 = f(y^n), \quad k_2 = f\!\left(y^n + \tfrac{\Delta t}{2}k_1\right), \quad
+ k_3 = f\!\left(y^n - \Delta t\,k_1 + 2\Delta t\,k_2\right),
+\end{equation}
+and advances with the third-order combination (Kutta's scheme)
+\begin{equation}
+ y^{n+1} = y^n + \frac{\Delta t}{6}\left(k_1 + 4k_2 + k_3\right).
+\end{equation}
+The difference to the second-order midpoint solution $y^n + \Delta t\,k_2$ is the error estimate. The maximum relative
+error of the positions (relative to $\max(|\Delta\vec x|, 0.1\,h)$), velocities, densities and energies, divided by
+the accuracy $\epsilon$ (\code{-Q}), gives the normalized error $E$; the step is accepted for $E \leq 1$. The next
+step is $\Delta t_\mathrm{new} = 0.9\,\Delta t\,E^{-0.3}$ after an accepted and $\max(0.1, 0.9E^{-0.25})\Delta t$
+after a rejected step, and is additionally limited by the Courant condition and by the damage change (optionally by
+the accelerations, the pressure change and the change of $\alpha$), see \code{include/rk2adaptive.h}.
+
+For an undamped wave, $R = 1+z+z^2/2+z^3/6$ gives $|R|^2 = 1 - \theta^4/12 + \theta^6/36$, i.e.\ the scheme damps
+waves slightly and is stable for $\theta \leq \sqrt 3$.
+
+\textit{Advantages:} the only integrator with error control: the step adapts automatically to impacts, shocks and
+contact, and the accuracy is set by one parameter; third-order accuracy of the accepted solution; mild numerical
+damping of waves, which makes it robust also with little artificial viscosity; the energy error of a hypervelocity
+impact is small (well below 1\,\% in \code{test\_cases/prater\_impact}). It is the reference integrator.
+\textit{Disadvantages:} three rhs per step plus the cost of rejected steps; the error thresholds
+(\code{MIN\_VEL\_CHANGE\_RK2}, \code{RK2\_TINY\_DENSITY}, \code{RK2\_TINY\_ENERGY}) are absolute values in code units;
+the angular momentum and the energy are conserved only to the accuracy $\epsilon$ and drift over long times (e.g.\
+rotating bodies over many periods); the step can become very small in regions of no physical interest (e.g.\ a few
+particles in a vapour plume).
+
+\subsection{Kick-drift-kick (\code{kdk})}
+\label{sec:kdk}
+The leapfrog in kick-drift-kick form with one rhs per step,
 \begin{align}
  \vec v^{n+1/2} &= \vec v^n + \frac{\Delta t}{2}\vec a^n, \qquad \vec x^{n+1} = \vec x^n + \Delta t\,\vec v^{n+1/2},\\
- \vec a^{n+1} &= \vec a\left(\vec x^{n+1}, \vec v^n + \Delta t\,\vec a^n, Q^n + \Delta t\,\dot Q^n\right),\qquad
+ \vec a^{n+1} &= \vec a\!\left(\vec x^{n+1}, \vec v^{n+1/2}, Q^*\right),\qquad
  \vec v^{n+1} = \vec v^{n+1/2} + \frac{\Delta t}{2}\vec a^{n+1},
 \end{align}
-and the same kicks for all other integrated quantities $Q$. The right-hand side at the end of the step is evaluated at
-the predicted state, as in Phantom \citep{price2018}. Since the drift uses the velocity of the kicks, the total angular
-momentum is conserved to round-off for every step size if the forces are torque-free
-(\sw{TENSORIAL\_CORRECTION\_CONSERVE\_ANGULAR\_MOMENTUM}, no XSPH, no boundaries, no tree gravity). The time step is set
-before each step from the Courant condition and optional limits (\code{include/kdk.h}); there is no error control.
+and the same kicks $Q^{n+1} = Q^n + \frac{\Delta t}{2}(\dot Q^n + \dot Q^{n+1})$ for all other integrated quantities
+$Q$. Since the SPH rates depend on the velocities (artificial viscosity, strain rates) and on $Q$, the rhs at the end of
+the step is evaluated with the half-step velocity $\vec v^{n+1/2}$ and the predicted $Q^* = Q^n + \Delta t\,\dot
+Q^n$; the second kick is applied as $q^{n+1} = q^* + \frac{\Delta t}{2}(\dot q^{n+1} -
+\dot q^n)$ to the state left by the rhs, so that all projections of the rhs are kept. The derivatives at the end of
+a step are those of the start of the next one (first same as last), which leaves one rhs per step.
 
-\paragraph{Fixed-order schemes.} \code{euler} (first order, fixed $\Delta t$ given with \code{-M}),
-\code{euler\_pc} and \code{monaghan\_pc} (predictor-corrector schemes of second order with predictor step $\Delta t$
-and $\Delta t/2$), and \code{heun\_rk4} (Heun scheme for the SPH particles coupled with a fourth-order Runge-Kutta
-scheme for gravitating point masses). The predictor-corrector and Heun schemes limit the step by the Courant condition
-and the accelerations.
+\paragraph{Velocity of the second rhs.} Until December 2026 the second rhs used the predicted velocity $\vec v^* =
+\vec v^n + \Delta t\,\vec a^n$, as in Phantom \citep{price2018}. For a linear damping $\dot v = -\lambda v$, which is
+what the artificial viscosity does, the step with $\vec v^*$ is unstable for $\lambda\Delta t > 1$, with $\vec
+v^{n+1/2}$ only for $\lambda\Delta t > 2$ (as Heun's method). For $\alpha = 1$, the largest eigenvalue of the
+artificial viscosity at the Courant step is $\lambda\Delta t = 1.4$--$1.8$ in 1D and $0.9$--$1.1$ in 3D: the 1D Sod
+test (\code{test\_cases/inviscid\_sph}) broke down at $t = 0.006$ with $\vec v^*$ and runs with $\vec v^{n+1/2}$ (up
+to 1.3 times the default step in 3D; shock position 0.8525 as with Heun, exact 0.8504). The price is the order: the
+velocity-dependent forces are only of first order in $\Delta t$, the global error of a damped oscillator is
+$\mathcal O(\Delta t)$; without velocity-dependent forces the scheme stays of second order. The larger energy error of
+$\vec v^{n+1/2}$ is removed by the compatible energy update.
 
-\subsection{Courant condition}
+For forces that depend on the positions only, the leapfrog is symplectic and time-reversible
+\citep{hairer2003}: $|R| = 1$ for $\theta < 2$, no secular energy drift (the energy error stays bounded and of order
+$\Delta t^2$), and, since the drift uses exactly the velocity of the kicks, the total angular momentum
+$\vec L = \sum_i m_i \vec x_i\times\vec v_i$ is conserved to round-off for every step size if the forces are
+torque-free: with \sw{TENSORIAL\_CORRECTION\_CONSERVE\_ANGULAR\_MOMENTUM} and \sw{SPH\_EQU\_VERSION} 1, without
+\sw{XSPH}, boundaries, tree gravity and decoupled gravity. In \code{test\_cases/rotating\_sphere} the relative change of
+$L$ is $3$--$4\times10^{-15}$.
+
+\paragraph{Limitation.} The prediction $Q^*$ and the kicks are exact only for quantities whose rates depend on the
+positions alone. The deviatoric stress and an integrated density have rates that depend on the velocities and act back
+on the accelerations. For an elastic or acoustic wave the step amplifies the amplitude by $|R| = 1.000026$, $1.00043$,
+$1.009$, $1.52$ for $\theta = 0.1$, $0.2$, $0.4$, $1.0$, and only a sufficiently large artificial viscosity keeps
+the shortest waves damped. With \sw{INVISCID\_SPH} (vanishing viscosity away from shocks), a granular column
+(\code{test\_cases/granular\_collapse}) kept creeping far below its angle of friction and a deposit at rest started
+to flow again. The internal energy acts back on the pressure in the same way. Therefore miluphcuda selects
+\code{kdk\_solid} automatically for \code{-I kdk} if \sw{SOLID}, \sw{INTEGRATE\_DENSITY} or \sw{INTEGRATE\_ENERGY} is
+set and prints this at start-up; \code{kdk} itself is used only for \sw{HYDRO} with the kernel sum density and a
+barotropic EOS (polytropic, isothermal).
+
+\textit{Advantages:} one rhs per step (the cheapest scheme); exact conservation of angular momentum;
+bounded energy error for conservative forces; ideal for long integrations of self-gravitating barotropic fluid bodies.
+\textit{Disadvantages:} unstable for waves of $S$, an integrated $\varrho$ or $e$ without sufficient artificial
+viscosity (hence only for barotropic \sw{HYDRO}); first order in the velocity-dependent forces; no error control;
+the Courant step must not be exceeded ($\theta < 2$ is a hard limit).
+
+\subsection{Kick-drift-kick for solids (\code{kdk\_solid})}
+With two rhs per step, the integrated quantities $Q$ (deviatoric stress, density, energy, smoothing length, damage,
+distention, $\alpha_\mathrm{AV}$, strains) are treated like positions, with rates centred in the step:
+\begin{align}
+ \vec v^{n+1/2} &= \vec v^n + \frac{\Delta t}{2}\vec a^n, \qquad
+  \vec x^{n+1/2} = \vec x^n + \frac{\Delta t}{2}\vec v^{n+1/2},\\
+ Q^{n+1} &= Q^n + \Delta t\,\dot Q\!\left(\vec x^{n+1/2}, \vec v^{n+1/2}, Q^n\right), \qquad
+  \vec x^{n+1} = \vec x^{n+1/2} + \frac{\Delta t}{2}\vec v^{n+1/2},\\
+ \vec a^{n+1} &= \vec a\!\left(\vec x^{n+1}, \vec v^{n+1/2}, Q^{n+1}\right), \qquad
+  \vec v^{n+1} = \vec v^{n+1/2} + \frac{\Delta t}{2}\vec a^{n+1},
+\end{align}
+with $\vec v^{n+1/2}$ also in the second rhs (see the paragraph on the velocity of the second rhs in
+Sect.~\ref{sec:kdk}). It is used for \sw{SOLID}, \sw{INTEGRATE\_DENSITY} and \sw{INTEGRATE\_ENERGY}. For the wave above
+the step is neutral, $|R| = 1$ for $\theta < 2$, and dissipative with damping. The second rhs works on the final
+state: the plasticity models, the damage limit and the return mapping act on $Q^{n+1}$ itself, and no later kick
+changes it. Positions and velocities are integrated as in \code{kdk}, so the conservation of angular momentum is the
+same.
+
+\paragraph{Energy error without \sw{KDK\_COMPATIBLE\_ENERGY}.} The rates are taken at $Q^n$, e.g.\ the work of the pressure in $\dot e$ at $p^n$, while
+the accelerations average the start and the end of the step. The total energy is therefore conserved only to first
+order in $\Delta t$. In \code{test\_cases/prater\_impact} (Al into Al, 7\,km\,s$^{-1}$) the total energy changed by
+$+5$\,\% in the first \si{\micro\second} at the default step and by a few \% more until \SI{100}{\micro\second}; with $\Delta t \leq
+5\times10^{-9}$\,s (\code{-M}) by $-0.4$\,\% after \SI{1}{\micro\second}. Neither a time step limit from $\dot e$ nor
+predicting $\varrho$ and $e$ to the middle of the step for the first rhs reduced the error systematically (both
+were tried and reverted; the numbers were obtained with the earlier velocity $\vec v^*$ in the second rhs). This is
+why \sw{KDK\_COMPATIBLE\_ENERGY} is on by default.
+
+\textit{Advantages:} neutral for elastic and acoustic waves up to the stability limit, hence stable for \sw{SOLID}
+also with \sw{INVISCID\_SPH}; exact conservation of angular momentum; projections act on the final state.
+\textit{Disadvantages:} two rhs per step; first order in the velocity-dependent forces; energy error of first order
+if the compatible energy update is switched off; no error control.
+
+\subsection{Compatible energy update (\sw{KDK\_COMPATIBLE\_ENERGY})}
+\label{sec:compatible}
+With \sw{KDK\_COMPATIBLE\_ENERGY} (\code{include/kdk.h}, default 1) and \sw{INTEGRATE\_ENERGY}, \code{kdk} and \code{kdk\_solid}
+no longer integrate $\dot e$ but change the specific internal energy by exactly the work of the pair forces used in the
+kicks \citep{owen2014}. Since $\vec v^{n+1} = \vec v^n + \frac{\Delta t}{2}(\vec a^n + \vec a^{n+1})$, the kinetic
+energy changes by $\sum_i m_i\bar{\vec v}_i\cdot(\vec v^{n+1}-\vec v^n)$ with $\bar{\vec v} = (\vec v^n + \vec
+v^{n+1})/2$. Splitting the acceleration into pair contributions $\vec a_i = \sum_j \vec a_{ij}$ (pressure or stress,
+artificial viscosity, artificial stress, Navier-Stokes) with $m_i\vec a_{ij} = -m_j\vec a_{ji}$, the work of the pair
+$ij$ in one half kick is
+\begin{equation}
+ \Delta E_{ij} = \frac{\Delta t}{2}\,m_i\left(\bar{\vec v}_j - \bar{\vec v}_i\right)\cdot\vec a_{ij}
+  = \Delta E_{ji},
+\end{equation}
+and
+\begin{equation}
+ e_i^{n+1} = e_i^n + \frac{1}{m_i}\sum_{\text{kicks}}\sum_j f_{ij}\,\Delta E_{ij}, \qquad f_{ij} + f_{ji} = 1,
+\end{equation}
+summed over the pair accelerations of $\vec a^n$ and $\vec a^{n+1}$. Then kinetic plus internal energy is conserved
+to round-off for every step size. The share $f_{ij}$ is Owen's hybrid of a smooth and a monotonic form,
+$f_{ij} = \chi f^\mathrm{mono}_{ij} + (1-\chi) f^\mathrm{sm}_{ij}$ with $\chi = |e_j - e_i|/(|e_i| + |e_j|)$; the
+monotonic part avoids that a pair drives the colder particle to negative energies, the smooth part avoids noise for
+nearly equal energies. In the smooth part, $e_j - e_i$ is taken relative to the mean $|e|$ of the pair, since Owen's
+formula is not dimensionless.
+
+Not part of the balance are gravity, point masses and boundary conditions; pairs with ghost, boundary and wall
+particles count fully for $i$. The pair forces of materials with different artificial viscosity parameters are not
+exactly antisymmetric ($\alpha$, $\beta$ of $i$). The update needs memory for $D$ doubles and one integer per
+interaction, twice. \textit{Advantage:} removes the first-order energy error of \code{kdk\_solid}: in \code{test\_cases/prater\_impact}
+the total energy is conserved to $4\times10^{-12}$ at the default step, in the Sod test to $5\times10^{-14}$.
+\textit{Disadvantage:} about 10\,\% more run time and the memory for the pair accelerations. \textit{Status:} default
+since December 2026; crater and validation runs against \code{rk2\_adaptive} still to be done.
+
+\subsection{Time step criteria and recommendations}
+\paragraph{Courant condition.}
 \begin{equation}
  \Delta t \leq C\,\min_i \frac{h_i}{\sqrt{c_{\mathrm{s},i}^2 + \frac{4}{3}\mu/\varrho_i}},
 \end{equation}
-with $C$ = \code{COURANT\_FACT} = 0.4 (note that $h$ is the full support radius) and the shear term only for
-\sw{SOLID}. The force limit is $\Delta t \leq F\min_i\sqrt{h_i/|\vec a_i|}$ with $F$ = \code{FORCES\_FACT}.
+with $C$ = \code{COURANT\_FACT} = 0.4 (note that $h$ is the full support radius, so this corresponds to about 1 for
+$h$ defined as half the support) and the shear term only for \sw{SOLID}. The predictor-corrector schemes and
+\code{kdk} add the signal velocity of the artificial viscosity (above). With \sw{INVISCID\_SPH}, this signal velocity
+is computed with the $\alpha$ and $\beta$ of the material, not with $\alpha_{\mathrm{AV},i}$: with $\alpha_{\mathrm{AV},i}
+= 0$ away from shocks the term would vanish and give $c_\mathrm{s}\Delta t/\Delta x = 1.0$ for $h = 2.5\Delta x$,
+beyond the stability limit of the leapfrog in 2D. The force limit is $\Delta t \leq F\min_i\sqrt{h_i/|\vec a_i|}$
+with $F$ = \code{FORCES\_FACT}. \code{kdk} and \code{kdk\_solid} additionally limit the change of the damage
+(\code{KDK\_MAX\_DAMAGE\_CHANGE}) and of $\alpha$ (\code{KDK\_MAX\_ALPHA\_CHANGE}) per step.
+
+\paragraph{Which integrator?}
+\begin{itemize}
+ \item Hypervelocity impacts, shocks, results that depend on heating, melting or vaporization: \code{rk2\_adaptive}.
+ \item Long-term evolution of rotating or self-gravitating bodies, granular flow and spin-up studies where the angular
+  momentum matters: \code{kdk} (selects \code{kdk\_solid} unless barotropic \sw{HYDRO}) with
+  \sw{TENSORIAL\_CORRECTION\_CONSERVE\_ANGULAR\_MOMENTUM} and \sw{KDK\_COMPATIBLE\_ENERGY} (default).
+ \item Point masses with orbits that have to be accurate (binaries, discs): \code{heun\_rk4}.
+ \item Robust, cheap runs without the need for error control: \code{euler\_pc} or \code{monaghan\_pc}.
+ \item Tests of new rhs terms only: \code{euler}.
+\end{itemize}
 
 \subsection{Fast integration scheme}
+\label{sec:fast}
 With \sw{FAST\_INTEGRATION\_SCHEME} \citep{raducan2022,jutzi2022}, the late, low-velocity stage of granular flow,
 where the time step is set by the high sound speed of the material although the flow is slow, can be computed with
 much larger time steps. At the transition time $t_\mathrm{f}$ of a material (group \code{fast\_integration} in the
@@ -856,9 +1107,602 @@ in between, the stored gravitational accelerations are reused. This saves time i
 shorter than the gravitational time scale. The criterion is under revision.
 
 \subsection{Point masses}
+\label{sec:pointmasses}
 With \sw{GRAVITATING\_POINT\_MASSES}, point masses interact gravitationally with each other and with the SPH particles
-(including the back reaction). SPH particles closer than $r_\mathrm{min}$ or farther than $r_\mathrm{max}$ are removed,
-or accreted with \sw{PARTICLE\_ACCRETION} and \sw{UPDATE\_SINK\_VALUES}.
+(including the back reaction). Inside a rhs evaluation only the forces are applied (none from a point mass to particles
+beyond its $r_\mathrm{max}$). After each complete, accepted step, \code{remove\_particles\_at\_point\_masses()} checks
+$r < r_\mathrm{min}$ and $r > r_\mathrm{max}$ on the accepted state and removes these particles, before the sink
+test of \sw{PARTICLE\_ACCRETION}; particles are thus removed at most one step later than when they cross the radius,
+but all rhs evaluations of a step see the same particles (a prerequisite of the compatible energy update,
+Sect.~\ref{sec:compatible}). With \sw{PARTICLE\_ACCRETION} and \sw{UPDATE\_SINK\_VALUES}, bound particles are accreted
+instead. With \sw{REMOVAL\_LOG}, every removal is written to \code{removed\_particles.txt} with the time at the end of
+the step and the position and velocity of the accepted state relative to the point mass
+(Sect.~\ref{sec:switches}).
+
+
+%==============================================================================
+\section{Reference: the switches in \code{parameter.h}}
+\label{sec:switches}
+%==============================================================================
+
+This section goes through \code{include/parameter.h} in the order of the file. For every switch it gives what is
+computed (with the equations), why it exists, and when to use it. The value in brackets is the one in
+\code{include/parameter.h} on \code{cms\_devel}; it is not a recommendation for a particular application.
+Inconsistent combinations are rejected at compile time by \code{include/checks.h}; \code{./miluphcuda -Y} prints the
+switches a binary was compiled with. The settings of the integrators in \code{include/rk2adaptive.h} and
+\code{include/kdk.h} are described in Sect.~\ref{sec:timeint}.
+
+\newcommand{\swentry}[2]{\paragraph{\sw{#1}~[#2].}}
+
+%------------------------------------------------------------------------------
+\subsection{Dimension and basic physical model}
+
+\swentry{DIM}{3}
+Number of spatial dimensions $D \in \{1, 2, 3\}$. It sets the size of all vectors and tensors, the kernel
+normalization $\sigma_D$ (Sect.~\ref{sec:kernels}), and the dimension-dependent factors, e.g.\ $\dot h = (h/D)\,
+\nabla\cdot\vec v$ and the integrated variable $D^{1/D}$ of the damage. \textit{Why:} 1D and 2D runs are much
+cheaper and are used for tests and for problems with plane or cylindrical symmetry. Note that 2D is plane strain for
+solids ($\dot\varepsilon^{zz} = 0$; the stored deviator is the in-plane $2\times2$ block with the implicit
+$S^{zz} = -(S^{xx}+S^{yy})$), and that gravity in 2D uses the 3D
+law in the plane.
+
+\paragraph{\sw{SOLID}~[1] and \sw{HYDRO}~[0].}
+Exactly one has to be set. \sw{HYDRO} solves the Euler equations with the stress $\sigma^{\alpha\beta} =
+-p\,\delta^{\alpha\beta}$; \sw{SOLID} solves continuum mechanics with
+\begin{equation}
+ \sigma^{\alpha\beta} = -p\,\delta^{\alpha\beta} + S^{\alpha\beta},
+\end{equation}
+and integrates Hooke's law in Jaumann rate form for the deviatoric stress, eq.~(\ref{eq:dSdt}). \textit{Why:} rocks,
+ice and regolith resist shear; without $S^{\alpha\beta}$ a solid body behaves like a fluid (no crater rim, no
+fragments, no angle of repose). \sw{HYDRO} is cheaper (no stress tensor, no velocity gradient tensor) and correct for
+gases, liquids and for bodies whose strength is negligible compared to gravity or to the impact pressure
+(giant impacts).
+
+\swentry{REAL\_HYDRO}{0}
+After the EOS, $p \rightarrow \max(p, 0)$ for all materials. \textit{Why:} a fluid without cohesion cannot sustain
+tension; the EOS (Tillotson, Murnaghan) gives negative pressures in expanded states, which pull particles together
+and lead to the tensile instability and artificial clumping. Use it for pure hydrodynamic runs of condensed matter;
+for solids, tension is limited by the strength and damage models instead.
+
+%------------------------------------------------------------------------------
+\subsection{Point masses, sinks and the removal log}
+
+\swentry{GRAVITATING\_POINT\_MASSES}{0}
+Adds $N_\mathrm{pm}$ point masses, read from \code{<input>.mass} (position, velocity, mass, $r_\mathrm{min}$,
+$r_\mathrm{max}$). They attract each other and the SPH particles, and feel the back reaction,
+\begin{equation}
+ \vec a_i \mathrel{+}= \sum_k G M_k\,\frac{\vec x_k - \vec x_i}{|\vec x_k - \vec x_i|^3}, \qquad
+ \vec a_k \mathrel{+}= \sum_{l\neq k} G M_l\,\frac{\vec x_l - \vec x_k}{|\vec x_l - \vec x_k|^3}
+   + \sum_i G m_i\,\frac{\vec x_i - \vec x_k}{|\vec x_i - \vec x_k|^3},
+\end{equation}
+for SPH particles inside $r_\mathrm{max}$. Particles closer than $r_\mathrm{min}$ or farther than $r_\mathrm{max}$
+are removed after each complete step (Sect.~\ref{sec:pointmasses}). \textit{Why:} central stars, planets or the
+primary of a binary asteroid are far larger than the resolved SPH body; resolving them with particles would be
+prohibitively expensive.
+
+\paragraph{\sw{REMOVAL\_LOG}~[0] and \sw{REMOVAL\_LOG\_MAX}~[$10^6$].}
+Writes every SPH particle removed at a point mass to \code{removed\_particles.txt}: time (end of the step), particle
+index, material, mass, and position and velocity relative to the point mass, with the reason 1 ($r < r_\mathrm{min}$)
+or 2 ($r > r_\mathrm{max}$). Entries are collected on the GPU (at most \sw{REMOVAL\_LOG\_MAX} between two outputs, a
+loss is reported) and flushed at output times. \textit{Why:} the mass that falls onto a primary or escapes is a
+result in itself (re-accretion and escape of ejecta, e.g.\ after the DART impact); without the log, removed particles
+disappear without trace. Needs \sw{GRAVITATING\_POINT\_MASSES}, not with \sw{PARTICLE\_ACCRETION}.
+
+\swentry{PARTICLE\_ACCRETION}{0}
+A particle that crosses the accretion radius $r_\mathrm{min}$ of a point mass $k$ is checked for being bound,
+\begin{equation}
+ |\vec v_i - \vec v_k| < v_\mathrm{esc} = \sqrt{\frac{2GM_k}{r}}
+ \quad\text{and}\quad
+ |(\vec x_k - \vec x_i)\times(\vec v_k - \vec v_i)| < \sqrt{GM_k\,r}
+\end{equation}
+(slower than escape and with less specific angular momentum than a circular orbit at $r$). Bound particles are
+accreted (with \sw{UPDATE\_SINK\_VALUES}) or continue orbiting. \textit{Why:} removing every particle that comes
+close removes particles on eccentric, unbound fly-bys as well; the test keeps those.
+
+\swentry{UPDATE\_SINK\_VALUES}{0}
+For accreted particles, the sink gets the mass, the momentum and the new centre of mass,
+\begin{equation}
+ M_k' = M_k + m_i, \quad \vec v_k' = \frac{M_k\vec v_k + m_i\vec v_i}{M_k + m_i}, \quad
+ \vec x_k' = \frac{M_k\vec x_k + m_i\vec x_i}{M_k + m_i},
+\end{equation}
+and the particle is deactivated. \textit{Why:} conservation of mass and linear momentum of the whole system.
+
+%------------------------------------------------------------------------------
+\subsection{Self-gravity}
+
+\swentry{GRAVITY\_QUADRUPOLE}{0}
+The inner tree nodes carry the traceless quadrupole moment, and the tree walk adds its acceleration
+(Sect.~\ref{sec:quadrupole}),
+\begin{equation}
+ Q_{ab} = \sum_j m_j\left(3d_ad_b - d^2\delta_{ab}\right), \qquad
+ \vec a_i^\mathrm{quad} = \frac{G}{r^5}\left(\frac{5}{2}\frac{\vec r\cdot\mathbf Q\cdot\vec r}{r^2}\vec r
+   - \mathbf Q\cdot\vec r\right).
+\end{equation}
+\textit{Why:} the error of an accepted node drops from $\mathcal O(\vartheta^2)$ to $\mathcal O(\vartheta^3)$, so a
+larger opening angle (fewer interactions) gives the same accuracy. Costs six doubles per inner node (three in 2D)
+and about 25 floating point operations per accepted node.
+
+\swentry{GRAVITY\_OPEN\_SOFTENED\_NODES}{0}
+A node that fulfils $s/r < \vartheta$ is still opened if $r < h_i + \frac{\sqrt D}{2}s$, i.e.\ if it may reach into
+the softening sphere of the particle. \textit{Why:} the multipole expansion is valid only for the unsoftened
+potential $-Gm/r$, but the code softens with $\max(r, h_i)^{-3}$; nodes inside the softening sphere carry an error
+that no multipole order removes. Mainly useful with \sw{GRAVITY\_QUADRUPOLE} and larger $\vartheta$.
+
+%------------------------------------------------------------------------------
+\subsection{Energy and density}
+
+\swentry{INTEGRATE\_ENERGY}{1}
+Integrates the energy equation, discretized pairwise consistently with the momentum equation,
+\begin{equation}
+ \frac{\dd e_i}{\dd t} = -\frac{1}{2}\sum_j \vec v_{ij}\cdot\vec a_{ij}
+   + \frac{1}{2}\sum_j m_j\Pi_{ij}\,\vec v_{ij}\cdot\gradW,
+\end{equation}
+which contains $-(p/\varrho)\nabla\cdot\vec v$, the deviatoric work $S^{\alpha\beta}\dot\varepsilon^{\alpha\beta}/
+\varrho$ and the heating by the artificial viscosity. \textit{Why:} required for every EOS with $p = p(\varrho, e)$
+(Tillotson, ANEOS, ideal gas, p-alpha with these matrices); shock heating decides melting and vaporization. It can be
+switched off for barotropic EOS (Murnaghan, polytropic, isothermal) to save memory and time.
+
+\swentry{INTEGRATE\_DENSITY}{1}
+Integrates the continuity equation
+\begin{equation}
+ \frac{\dd\varrho_i}{\dd t} = \sum_j m_j\frac{\varrho_i}{\varrho_j}\,\vec v_{ij}\cdot\gradW ;
+\end{equation}
+with 0 the density is the kernel sum $\varrho_i = \sum_j m_j W_{ij}$. Individual materials can still use the kernel
+sum (\code{density\_via\_kernel\_sum}). \textit{Why:} the kernel sum underestimates the density at free surfaces and
+material interfaces (missing neighbours), which gives tension there in a solid and drives particles together; for
+solids with a free surface the integrated density is therefore the standard. The kernel sum is exactly
+mass-conserving and does not drift, which makes it the better choice for gases with large density contrasts.
+
+\paragraph{\sw{DENSITY\_DIFFUSION}~[0] and \sw{DENSITY\_DIFFUSION\_DELTA}~[0.1].}
+$\delta$-SPH density diffusion \citep{molteni2009} with the renormalized density gradient of \citet{antuono2010},
+\begin{align}
+ \frac{\dd\varrho_i}{\dd t} &\mathrel{+}= \delta\,\bar h_{ij}\bar c_{ij}\sum_j \psi_{ij}\,
+   \frac{\vec x_{ji}\cdot\gradW}{|\vec x_{ji}|^2}\,\frac{m_j}{\varrho_j}, \\
+ \psi_{ij} &= 2(\varrho_j - \varrho_i) - \left(\langle\nabla\varrho\rangle_i + \langle\nabla\varrho\rangle_j\right)
+   \cdot\vec x_{ji},
+\end{align}
+only between particles of the same material, with $\delta$ = \sw{DENSITY\_DIFFUSION\_DELTA}. $\langle\nabla\varrho
+\rangle$ is the gradient corrected with the renormalization matrix (set to zero where the matrix is ill-conditioned).
+\textit{Why:} weakly compressible SPH with an integrated density develops density and pressure noise at the
+particle scale (checkerboard modes), which the momentum equation does not see but which corrupts the pressure, e.g.\
+in a granular column under gravity, and through it the pressure-dependent yield strength. The term is a Laplacian of
+the density, so it damps this noise; the gradient term $\psi_{ij}$ makes it vanish for linear density fields, so
+hydrostatic and lithostatic stratification is preserved. It is antisymmetric, so $\sum_i m_i/\varrho_i\,\dot\varrho_i$
+is unchanged. Costs one more loop over the neighbours. Requires \sw{INTEGRATE\_DENSITY}.
+
+%------------------------------------------------------------------------------
+\subsection{Physical viscosity}
+
+\swentry{NAVIER\_STOKES}{0}
+Adds the viscous stress
+\begin{equation}
+ T^{\alpha\beta} = \eta\left(\frac{\partial v^\alpha}{\partial x^\beta} + \frac{\partial v^\beta}{\partial x^\alpha}
+  - \frac{2}{3}\delta^{\alpha\beta}\nabla\cdot\vec v\right) + \zeta\,\delta^{\alpha\beta}\nabla\cdot\vec v,
+ \qquad \eta = \varrho\nu,
+\end{equation}
+to the stress tensor in the momentum and energy equation. One of the two viscosity models below is required.
+\textit{Why:} viscous fluids, accretion discs, and the viscous regolith test problems; the artificial viscosity is a
+numerical device and does not represent a physical viscosity.
+
+\swentry{SHAKURA\_SUNYAEV\_ALPHA}{0}
+$\nu = \alpha_\mathrm{SS}\,c_\mathrm{s}H$ \citep{shakura1973} with the disc scale height $H$ from the material config.
+\textit{Why:} the standard parametrization of turbulent angular momentum transport in accretion discs.
+
+\swentry{CONSTANT\_KINEMATIC\_VISCOSITY}{0}
+Constant $\nu$ (\code{physical\_viscosity.nu}). \textit{Why:} test problems with analytic solutions, e.g.\ the
+viscously spreading ring (\code{test\_cases/viscously\_spreading\_ring}).
+
+\swentry{KLEY\_VISCOSITY}{0}
+Artificial bulk viscosity of \citet{2004A&A...418..325S} for approaching pairs,
+\begin{equation}
+ \zeta_{ij} = -\frac{1}{2}\,\bar h_{ij}^2\,\bar\varrho_{ij}\,\overline{(\nabla\cdot\vec v)}_{ij}, \qquad
+ \vec v_{ij}\cdot\vec x_{ij} < 0.
+\end{equation}
+\textit{Why:} a bulk viscosity that captures shocks in discs without the shear viscosity of the standard artificial
+viscosity, which would dominate the physical $\nu$. Needs \sw{NAVIER\_STOKES}.
+
+%------------------------------------------------------------------------------
+\subsection{Fragmentation}
+
+\swentry{FRAGMENTATION}{0}
+Grady-Kipp damage model \citep{grady:1980,benz:1995} (Sect.~\ref{sec:damage}): flaws with Weibull-distributed
+activation strains, $n(\varepsilon) = k\varepsilon^m$; flaws with $\varepsilon_\mathrm{act} < \sigma_\mathrm{max}/
+[(1-D)E]$ are active, and
+\begin{equation}
+ \frac{\dd D^{1/D_\mathrm{dim}}}{\dd t} = n_\mathrm{act}\frac{c_\mathrm{g}}{h}, \qquad
+ c_\mathrm{g} = 0.4\sqrt{\frac{K + \frac{4}{3}(1-D)\mu}{\varrho}}.
+\end{equation}
+Damage reduces negative pressure, $p \rightarrow (1-D)p$ for $p < 0$. \textit{Why:} brittle rock fails under tension
+at strengths that depend on the size of the body and the strain rate (the weakest flaw in a larger volume is weaker);
+the Weibull distribution reproduces this size and rate dependence. Needs the activation thresholds in the input file.
+
+\swentry{DAMAGE\_ACTS\_ON\_S}{0}
+Additionally $S^{\alpha\beta} \rightarrow (1-D)S^{\alpha\beta}$ where the stress is assembled. \textit{Why:} in the
+original model of \citet{benz:1995} fully damaged material has no shear strength. With a pressure-dependent yield
+strength (Collins), damaged material keeps frictional strength, and this reduction would remove it a second time;
+therefore not with \sw{COLLINS\_PLASTICITY}.
+
+\swentry{MAX\_NUM\_FLAWS}{1}
+Array size for the activation thresholds per particle; set to the maximum number of flaws in the input file with
+\sw{FRAGMENTATION}, otherwise 1 (memory).
+
+%------------------------------------------------------------------------------
+\subsection{ANEOS and fast integration}
+
+\swentry{ANEOS\_VAPOR\_NO\_STRENGTH}{0}
+For ANEOS materials (types 7, 13) with the phase flag \code{ANEOS\_PHASE\_TWO\_PHASE\_LV} (also assigned in the
+ideal-gas fallback above the table), $S^{\alpha\beta} = 0$ and $p \geq 0$ where the stress is assembled, and the
+stored $S^{\alpha\beta}$ is set to zero. \textit{Why:} vapour and a liquid-vapour mixture have no shear strength and
+cannot sustain tension; without the switch, the strength model would keep the stress of the solid in expanding vapour.
+Zeroing the stored deviator means that a particle that recondenses starts stress-free.
+
+\swentry{FAST\_INTEGRATION\_SCHEME}{1}
+After the transition time $t_\mathrm{f}$ of a material, its EOS is replaced by a linear medium with a low bulk modulus
+$K_\mathrm{f}$ (Sect.~\ref{sec:fast}),
+\begin{equation}
+ p = K_\mathrm{f}\left(\frac{\varrho_\mathrm{s}}{\varrho_{0,\mathrm{f}}} - 1\right), \qquad
+ c_\mathrm{s} = \sqrt{K_\mathrm{f}/\varrho_{0,\mathrm{f}}}, \qquad
+ \mu_\mathrm{f} = \frac{3K_\mathrm{f}(1-2\nu)}{2(1+\nu)}, \qquad S \rightarrow \frac{\mu_\mathrm{f}}{\mu}\,S,
+\end{equation}
+\citep{raducan2022,jutzi2022}. \textit{Why:} the crater formation in a low-gravity target lasts minutes to hours,
+but the Courant step is set by the sound speed of the matrix ($\sim$\si{km\per\second}), although the granular flow
+moves with cm/s to m/s. Reducing the sound speed by orders of magnitude enlarges the step by the same factor. The
+scheme is valid only if the flow is slow compared to the new sound speed; the strength model is unchanged, the
+elastic strain is preserved by the rescaling of $S$. Materials without the group \code{fast\_integration} are not
+switched. Since the Courant step is a global minimum, all fast materials have to be switched to gain anything.
+
+%------------------------------------------------------------------------------
+\subsection{SPH formulation}
+
+\swentry{SPH\_EQU\_VERSION}{1}
+Two symmetrized forms of the momentum equation (Sect.~\ref{sec:momentum}),
+\begin{equation}
+ \text{1:}\ \frac{\dd v_i^\alpha}{\dd t} = \sum_j m_j\left(\frac{\sigma_i^{\alpha\beta}}{\varrho_i^2}G_i^\beta
+   + \frac{\sigma_j^{\alpha\beta}}{\varrho_j^2}G_j^\beta\right), \qquad
+ \text{2:}\ \frac{\dd v_i^\alpha}{\dd t} = \sum_j m_j\frac{\sigma_i^{\alpha\beta} + \sigma_j^{\alpha\beta}}
+   {\varrho_i\varrho_j}\,\frac{G_i^\beta + G_j^\beta}{2},
+\end{equation}
+plus the artificial viscosity, and the energy equation consistent with each. \textit{Why:} both conserve linear
+momentum. Version 1 follows from a variational principle and conserves energy exactly with the matching energy
+equation; it is the standard. Version 2 is less sensitive to large density contrasts (e.g.\ at interfaces between
+materials of very different density), since $\varrho_i\varrho_j$ instead of $\varrho_i^2$ appears. Exact angular
+momentum conservation with the tensorial correction needs version 1.
+
+\swentry{ARTIFICIAL\_STRESS}{0}
+Artificial stress against the tensile instability \citep{monaghan:2000,gray:2001}: in the principal axes of
+$\sigma$, $R^{\alpha\alpha} = -\epsilon_\mathrm{s}\,\sigma^{\alpha\alpha}/\varrho^2$ for tensile principal stresses
+$\sigma^{\alpha\alpha} > 0$, transformed back, and added to the momentum equation as
+\begin{equation}
+ \frac{\dd v_i^\alpha}{\dd t} \mathrel{+}= \sum_j m_j f_{ij}^n\left(R_i^{\alpha\beta} + R_j^{\alpha\beta}\right)
+  \partial_{i,\beta}W_{ij}, \qquad f_{ij} = \frac{W(r_{ij})}{W(\Delta p)},
+\end{equation}
+with $\epsilon_\mathrm{s}$, $n$, $\Delta p$ from the group \code{artificial\_stress}. \textit{Why:} under tension, SPH
+particles attract each other in pairs and form clumps (tensile instability, \citealt{swegle:1992}); the artificial
+stress is a short-range repulsion that acts only at particle distances below $\Delta p$. It changes the physics and is
+rarely needed with the tensorial correction and a sufficiently resolved strength model.
+
+\swentry{ARTIFICIAL\_VISCOSITY}{1}
+Monaghan's $\alpha$-$\beta$ viscosity \citep{Monaghan85a},
+\begin{equation}
+ \Pi_{ij} = \frac{-\alpha\bar c_{ij}\mu_{ij} + \beta\mu_{ij}^2}{\bar\varrho_{ij}}, \qquad
+ \mu_{ij} = \frac{\bar h_{ij}\,\vec v_{ij}\cdot\vec x_{ij}}{r_{ij}^2 + 0.01\bar h_{ij}^2} \quad (\vec v_{ij}\cdot
+ \vec x_{ij} < 0).
+\end{equation}
+\textit{Why:} SPH has no intrinsic dissipation; without it, shocks produce particle interpenetration and post-shock
+oscillations, and the entropy does not increase across a shock. The linear term is a bulk and shear viscosity, the
+quadratic term (von Neumann-Richtmyer) prevents interpenetration in strong shocks. The heating appears in the energy
+equation, so the total energy is conserved.
+
+\swentry{BALSARA\_SWITCH}{0}
+$\mu_{ij} \rightarrow \mu_{ij}(f_i + f_j)/2$ with
+$f_i = |\nabla\cdot\vec v_i|/(|\nabla\cdot\vec v_i| + |\nabla\times\vec v_i| + 10^{-4}c_i/h_i)$ \citep{balsara1995}.
+\textit{Why:} the artificial viscosity also acts in pure shear flows (rotating discs, rotating bodies, granular shear
+bands), where it transports angular momentum and damps physical shear. The factor is close to 0 for vorticity-dominated
+and close to 1 for compression-dominated flow.
+
+\paragraph{\sw{INVISCID\_SPH}~[0], \sw{INVISCID\_SPH\_ALPHA\_MIN}~[0], \sw{INVISCID\_SPH\_DECAY\_L}~[0.05],
+\sw{INVISCID\_SPH\_START\_ALPHA\_MIN}~[0].}
+Time-dependent viscosity of \citet{cullen2010}: every particle has its own $\alpha_i$, raised after every accepted
+step to
+\begin{equation}
+ \alpha_{\mathrm{loc},i} = \max\!\left(\alpha_\mathrm{min},\ \alpha\,\frac{h_i^2A_i}{v_{\mathrm{sig},i}^2 + h_i^2A_i}
+ \right), \qquad A_i = \xi_i\max\!\left(-\frac{\dd(\nabla\cdot\vec v)_i}{\dd t}, 0\right),
+\end{equation}
+if it is smaller, and otherwise decaying as
+\begin{equation}
+ \dot\alpha_i = \frac{\alpha_{\mathrm{loc},i} - \alpha_i}{\tau_i}, \qquad \tau_i = \frac{h_i}{2\ell\,v_{\mathrm{sig},i}},
+\end{equation}
+with $\alpha_\mathrm{min}$ = \sw{INVISCID\_SPH\_ALPHA\_MIN}, $\ell$ = \sw{INVISCID\_SPH\_DECAY\_L}; the pair uses
+$\alpha_{ij} = (\alpha_i + \alpha_j)/2$ and $\beta_{ij} = \alpha_{ij}\beta/\alpha$. With
+\sw{INVISCID\_SPH\_START\_ALPHA\_MIN} the run starts with $\alpha_i = \alpha_\mathrm{min}$. \textit{Why:} the
+indicator uses the time derivative of the divergence, so the viscosity rises \emph{before} the shock arrives and is
+switched off in shear flows and behind shocks by the limiter $\xi_i$ (better than Balsara). It gives the low
+dissipation needed for sound waves, granular flow and rotating bodies while keeping shocks sharp. Not with
+\sw{BALSARA\_SWITCH}. For \sw{SOLID} with \code{kdk}, the stable \code{kdk\_solid} is required
+(Sect.~\ref{sec:kdk}).
+
+%------------------------------------------------------------------------------
+\subsection{Consistency corrections}
+
+\swentry{SHEPARD\_CORRECTION}{0}
+Zeroth-order consistency: the kernel is normalized with $S_i = \sum_j (m_j/\varrho_j)W_{ij}$,
+$\tilde W_{ij} = W_{ij}/S_i$, for the SPH sums other than the density kernel sum. \textit{Why:} near free surfaces
+$S_i < 1$, and interpolated quantities are biased low; the normalization interpolates a constant exactly. It breaks the
+pairwise symmetry and with it the exact conservation; not with
+\sw{TENSORIAL\_CORRECTION\_CONSERVE\_ANGULAR\_MOMENTUM}.
+
+\swentry{TENSORIAL\_CORRECTION}{1}
+First-order consistency \citep{randles:1996}: the kernel gradients are replaced by $\mathsf B_i\gradW$ with
+$\mathsf B_i = \mathsf M_i^{-1}$,
+\begin{equation}
+ M_i^{\alpha\beta} = \sum_j \frac{m_j}{\tilde\varrho_{ij}}\,x_{ji}^\alpha\,\partial_{i,\beta}W_{ij},
+\end{equation}
+in the momentum and energy equations and in the velocity gradient (Sect.~\ref{sec:tc}). \textit{Why:} with the raw
+kernel gradient, the velocity gradient of a linear velocity field is wrong wherever the neighbourhood is not
+symmetric (surfaces, disordered particles). A rigidly rotating solid then gets spurious strain rates and builds up
+stress; the corrected gradient reproduces rigid rotation and linear fields exactly. Ill-conditioned $\mathsf B_i$
+(e.g.\ at free surfaces) are reset to the identity (\code{src/kernel.cu}).
+
+\swentry{TENSORIAL\_CORRECTION\_FOR\_DRHODT}{0}
+Uses the corrected gradient also in the continuity equation (and in $\dot h$),
+$\dot\varrho_i = \sum_j m_j(\varrho_i/\tilde\varrho_{ij})\,\vec v_{ij}\cdot\mathsf B_i\gradW$. \textit{Why it is off:}
+the corrected divergence is no longer the divergence that moves the particles; the integrated density then
+decouples from the particle geometry ($\varrho_i$ drifts away from $\sum_j m_jW_{ij}$), which in solid runs led to
+a collapse of the Courant step by six orders of magnitude. With 0, the density is integrated with the raw gradient
+and stays tied to the particle distribution, while momentum and $\dot S$ keep the correction.
+
+\swentry{TENSORIAL\_CORRECTION\_CONSERVE\_ANGULAR\_MOMENTUM}{1}
+Builds $\mathsf M_i$ and all velocity gradients that use it with the weight $m_j/\varrho_i$ \citep{benz:1995} instead
+of $m_j/\varrho_j$. Ill-conditioned matrices are scaled instead of reset (only rank-deficient ones are reset), and
+the conditioning is judged on the matrix with weight $\varrho_j$. \textit{Why:} with weight $\varrho_i$ and
+\sw{SPH\_EQU\_VERSION} 1, the pair force $m_im_j(\sigma_i\mathsf B_i/\varrho_i^2 + \sigma_j\mathsf B_j/
+\varrho_j^2)\gradW$ is torque-free also with deviatoric stress, variable density and variable $h$: the identity
+$\sum_j (m_j/\varrho_i)\,\vec x_{ji}\otimes\mathsf B_i\gradW = \mathsf 1$ makes the torque of particle $i$'s stress
+vanish for symmetric $\sigma_i$. Total angular momentum is then conserved exactly by the spatial discretization and,
+with \code{kdk}, also in time. Requires \sw{TENSORIAL\_CORRECTION}, \sw{SPH\_EQU\_VERSION} 1, the old-school scheme
+in \code{kernel.cu}, no \sw{SHEPARD\_CORRECTION}.
+
+%------------------------------------------------------------------------------
+\subsection{Plasticity}
+All models scale the deviator radially at constant pressure (Sect.~\ref{sec:plasticity}),
+$S \rightarrow \min(Y/\sqrt{J_2}, 1)\,S$ (von Mises: $Y/\sqrt{3J_2}$), with $J_2 = \frac12 S^{\alpha\beta}
+S^{\alpha\beta}$. \textit{Why radial return:} it is the exact closest-point projection onto a cone at constant
+pressure for non-associated flow without dilatancy, first order accurate in the time step, unlike the older form
+$\min(Y^2/3J_2, 1)$, which over-relaxes and softens the material by $\mathcal O(\Delta t)$.
+
+\swentry{VON\_MISES\_PLASTICITY}{0}
+$\sqrt{3J_2} \leq Y_0$ (\code{yield\_stress}). \textit{Why:} metals and intact rock at high pressure, where the
+strength hardly depends on pressure; the reference for the Prater test. Combined with Drucker-Prager or Mohr-Coulomb,
+$Y_0$ caps $\sqrt{J_2}$.
+
+\paragraph{\sw{DRUCKER\_PRAGER\_PLASTICITY}~[0] and \sw{DRUCKER\_PRAGER\_FIT}~[\code{OUTER}].}
+$\sqrt{J_2} \leq A + 3Bp$, with $A$, $B$ from the cohesion $c$ and friction angle $\phi$ fitted to the Mohr-Coulomb
+pyramid in triaxial compression (\code{OUTER}), extension (\code{INNER}) or as inscribed/plane-strain cone
+(\code{INSCRIBED}), Sect.~\ref{sec:drucker_prager}. \textit{Why:} granular materials and soils have a strength
+proportional to the confining pressure (friction); the smooth cone avoids the corners of the Mohr-Coulomb pyramid, and
+the fit decides which stress state is matched exactly.
+
+\swentry{MOHR\_COULOMB\_PLASTICITY}{0}
+$Y = c + \tan\phi\,p$ for $p > 0$, $Y = c + p$ for $-c < p \leq 0$, $p \geq -c$. \textit{Why:} the simplest frictional
+model with a tension cut-off: a cohesive granular material cannot sustain tension beyond its cohesion. Uses $\tan\phi$
+directly as slope of $\sqrt{J_2}(p)$ (a cone, not the exact pyramid).
+
+\paragraph{\sw{COLLINS\_PLASTICITY}~[0] and \sw{COLLINS\_PLASTICITY\_INCLUDE\_MELT\_ENERGY}~[0].}
+Intact strength along the Lundborg curve and damaged strength linear in $p$, mixed by the damage
+\citep{collins2004,2015P&SS..107....3J},
+\begin{equation}
+ Y_\mathrm{i} = c + \frac{\mu_\mathrm{i}p}{1 + \mu_\mathrm{i}p/(Y_\mathrm{M}-c)}, \qquad
+ Y_\mathrm{d} = c_\mathrm{d} + \mu_\mathrm{d}p, \qquad Y = \min[(1-D)Y_\mathrm{i} + DY_\mathrm{d},\, Y_\mathrm{i}],
+\end{equation}
+with the melt factor $(1 - e/e_\mathrm{melt})$ on $Y_\mathrm{i}$ if requested. \textit{Why:} rock is strong and
+pressure-hardening until it saturates at $Y_\mathrm{M}$ (Lundborg), and once fragmented it behaves like a granular
+material with friction $\mu_\mathrm{d}$; the transition is controlled by the Grady-Kipp damage. The same model and
+parameters as in iSALE, which makes results comparable. Thermal softening towards melting with the melt factor.
+
+\swentry{COLLINS\_PLASTICITY\_SIMPLE}{1}
+Only the Lundborg curve for $p > 0$, $Y = c + p$ for $-c < p \leq 0$, $Y = 0$ below, and $p \geq -c$. \textit{Why:}
+for granular targets (regolith, rubble piles) there is no intact rock to fragment; the damage model is not needed,
+and the cut-off at $-c$ is the tensile strength of a cohesive granular medium. Not with \sw{FRAGMENTATION}.
+
+\swentry{MURDOCH\_ENVELOPE}{0}
+With \sw{COLLINS\_PLASTICITY\_SIMPLE}, the yield curve is replaced by the nonlinear Mohr-Coulomb envelope of
+\citet{maksimovic1989} with true cohesion, as used by \citet{murdoch2026},
+\begin{equation}
+ \tau(\sigma_n) = c + \sigma_n\tan\phi_\infty + \frac{\sigma_n(\tan\phi_0 - \tan\phi_\infty)}{1 + \sigma_n/\sigma_h}
+ \quad (\sigma_n \geq 0), \qquad \tau = c + \sigma_n\tan\phi_0 \quad (\sigma_n < 0).
+\end{equation}
+The yield strength is the radius of the largest Mohr circle with centre $p$ below the envelope; it touches at
+$\sigma^*$ with
+\begin{equation}
+ \sigma^* + \tau(\sigma^*)\,\tau'(\sigma^*) = p, \qquad Y(p) = \sqrt{J_2} = \tau(\sigma^*)\sqrt{1 + \tau'(\sigma^*)^2},
+\end{equation}
+which reduces to $\sqrt{J_2} = c\cos\phi + p\sin\phi$ for a linear envelope. It is applied to $p$ and $\sqrt{J_2}$
+(Drucker-Prager type, matched to Mohr-Coulomb at Lode angle 0, the plane-strain state of non-dilatant plastic flow).
+Negative pressures are capped at the zero of the envelope, $-c/\tan\phi_0$; \code{yield\_stress} still adds the
+Lundborg saturation. Parameters: \code{cohesion} $= c$, \code{friction\_angle} $= \phi_\infty$,
+\code{friction\_angle\_low\_pressure} $= \phi_0$, \code{sigma\_h}. \textit{Why:} at the very low confining
+pressures on small asteroids (Pa to kPa), laboratory data show friction angles much larger than at high pressure;
+a linear envelope fitted at high pressure underestimates the strength of a low-gravity surface, which changes crater
+size and slope stability. The uniqueness of the touching point is checked at start-up. Note that
+\code{friction\_angle} and \code{cohesion} here are the Mohr-Coulomb parameters, not the slope and intercept of
+$Y(p)$ as without the switch.
+
+\swentry{YIELD\_SMOOTHED\_PRESSURE}{0}
+With \sw{COLLINS\_PLASTICITY\_SIMPLE}, the yield strength is evaluated with the kernel average of the pressure of the
+neighbours of the same material,
+\begin{equation}
+ \bar p_i = \frac{\sum_j (m_j/\varrho_j)\,p_j W_{ij}}{\sum_j (m_j/\varrho_j)\,W_{ij}} \quad (j \text{ incl.\ } i),
+ \qquad Y_i = Y(\bar p_i),
+\end{equation}
+while the particle pressure in the momentum equation and the negative-pressure cap are unchanged. \textit{Why:} the
+SPH pressure in a granular flow has noise at the particle scale; with a concave yield curve, the mean of $Y(p)$ over
+the noise is smaller than $Y(\bar p)$ (Jensen's inequality), i.e.\ the noise weakens the material. The average is only
+zeroth-order consistent and biased towards the interior over about one smoothing length at free surfaces and
+interfaces. One more loop over the neighbours.
+
+\swentry{LOW\_DENSITY\_WEAKENING}{0}
+Below the reference density, the cohesion (von Mises: the yield strength; Collins: the damaged cohesion) is multiplied
+by $f_\mathrm{ldw}(\eta)$, $\eta = \varrho/\varrho_0$ (Sect.~\ref{sec:plasticity}). \textit{Why:} material that has
+been expanded by the impact (ejecta curtain, dilated regolith) has lost grain contacts and cannot keep its cohesion;
+without weakening, expanded clumps stay artificially coherent.
+
+\paragraph{\sw{VISCOUS\_REGOLITH}~[0], \sw{PURE\_REGOLITH}~[0], \sw{JC\_PLASTICITY}~[0].}
+Experimental: regolith as a viscous fluid, the soil model of \citet{bui2008}, and Johnson-Cook plasticity. Not
+validated; \sw{JC\_PLASTICITY} is planned to be removed.
+
+%------------------------------------------------------------------------------
+\subsection{Porosity}
+
+\swentry{PALPHA\_POROSITY}{1}
+p-alpha model \citep{herrmann1969,2008Icar..198..242J} for EOS types 5, 6, 13 (Sect.~\ref{sec:palpha}):
+$P = P_\mathrm{s}(\alpha\varrho, e)/\alpha$, with the distention $\alpha = \varrho_\mathrm{s}/\varrho$ following the
+crush curve $\alpha_\mathrm{cc}(P)$. \textit{Why:} porous asteroids and regolith compact under pressure; the
+compaction absorbs energy and attenuates the shock much faster than in solid rock, which strongly changes crater
+size and momentum transfer (e.g.\ $\beta$ of DART).
+
+\swentry{STRESS\_PALPHA\_POROSITY}{1}
+Hooke's law for the porous deviator $\hat S = S/\alpha$ with the factors $f$ and $1/\alpha$ and the term
+$-\hat S\dot\alpha/\alpha$ (Sect.~\ref{sec:palpha}). \textit{Why:} the shear modulus of a porous material is
+reduced by the pores, and compaction changes the deviator consistently; without it, the porous material has the
+elastic stiffness of the matrix.
+
+\swentry{PALPHA\_F\_ACTS\_ON\_ROTATION}{0}
+1: the factor $f = 1 + (\varrho/\alpha)\,\dd\alpha/\dd\varrho$ multiplies the whole Hooke law including the Jaumann
+terms, as in \citet{2008Icar..198..242J}; 0: only the strain-rate term. \textit{Why 0:} $f$ relates the volumetric
+strain rate of the matrix to that of the bulk; the Jaumann terms are pure kinematics (rotation of the existing stress)
+and must not be scaled, otherwise a rigidly rotating porous particle changes its stress. 1 reproduces the Bern code.
+
+\paragraph{\sw{PALPHA\_ELASTIC\_RELOADING}~[1] and \sw{PALPHA\_ELASTIC\_RELOADING\_TOL}~[$10^{-6].}$}
+With 1, a particle with $\alpha < \alpha_\mathrm{cc}(P) - \epsilon_\mathrm{tol}$ (below the crush curve, after
+unloading) reloads elastically, $\dd\alpha/\dd P = 0$, until it reaches the crush curve again; then
+$\alpha = \alpha_\mathrm{cc}(P_\mathrm{max})$. With 0, every pressure increase above $p_\mathrm{e}$ compacts
+(\citealt{2008Icar..198..242J}, eqs.~22--23). \textit{Why:} compaction is irreversible and depends on the maximum
+pressure experienced; with 0, pressure noise and oscillations ratchet the distention down (the compaction depends on
+the sum of all pressure increases). The tolerance only resolves round-off for particles exactly on the curve.
+
+\swentry{PALPHA\_RETURN\_MAPPING}{0}
+$\alpha$ is not integrated but determined from $\varrho$ and $e$ as the root of
+$g(\alpha) = \alpha - \alpha_\mathrm{cc}(P_\mathrm{s}(\alpha\varrho, e)/\alpha)$ in $[1, \alpha_\mathrm{h}]$ if the
+state is compressed beyond the crush curve (Newton with bisection), otherwise $\alpha = \alpha_\mathrm{h}$; the
+corresponding changes of $\hat S$ and of the porous damage are applied in closed form. \textit{Why:} the integration of
+$\dot\alpha$ lags behind the crush curve by an error that depends on the time step and the integrator, and needs extra
+step limits (\code{RK2\_LIMIT\_ALPHA\_CHANGE}, pressure-change check); the return mapping stays on the crush curve
+exactly. Requires \sw{PALPHA\_ELASTIC\_RELOADING} 1.
+
+\swentry{SIRONO\_POROSITY}{0}
+Sirono model in the version of \citet{gerspe11} (EOS type 10): compressive, tensile and shear strength as functions
+of the filling factor $\phi = \varrho/\varrho_\mathrm{s}$, with power laws. \textit{Why:} highly porous dust aggregates
+(filling factors 0.1--0.5) in planet formation, calibrated with laboratory compression experiments.
+
+\swentry{EPSALPHA\_POROSITY}{0}
+$\varepsilon$-$\alpha$ model of \citet{2006Icar..180..514W} (EOS type 11): $\alpha$ as a function of the volumetric
+strain, elastic for $\varepsilon_V \geq \varepsilon_\mathrm{e}$, exponential compaction
+$\dd\alpha/\dd\varepsilon_V = \alpha_0\kappa\,\mathrm e^{\kappa(\varepsilon_V - \varepsilon_\mathrm e)}$ below.
+\textit{Why:} the porosity model of iSALE; its parameters can be taken from iSALE studies.
+
+%------------------------------------------------------------------------------
+\subsection{Neighbours and smoothing length}
+
+\swentry{MAX\_NUM\_INTERACTIONS}{256}
+Fixed size of the interaction list per particle. \textit{Why:} the GPU needs fixed-size arrays; memory scales with
+$N\times$\sw{MAX\_NUM\_INTERACTIONS}. Typical numbers of partners are $\sim$60 in 3D with $h \approx 2.5\Delta x$.
+
+\paragraph{\sw{VARIABLE\_SML}~[1], \sw{FIXED\_NOI}~[0], \sw{INTEGRATE\_SML}~[1].}
+With \sw{VARIABLE\_SML}, $h$ changes in time, either by searching each step for the $h$ that gives a fixed number of
+interaction partners (\sw{FIXED\_NOI}, \citealt{hernquist:1989}) or by integrating
+\begin{equation}
+ \frac{\dd h_i}{\dd t} = \frac{h_i}{D}\,\nabla\cdot\vec v_i \qquad (\sw{INTEGRATE\_SML}),
+\end{equation}
+which keeps $h \propto (m/\varrho)^{1/D}$, limited to $[f_\mathrm{min}h_0, f_\mathrm{max}h_0]$. \textit{Why:} in
+expanding material (ejecta, vapour) the number of neighbours drops with constant $h$ and the interpolation fails; in
+compressed material it grows beyond \sw{MAX\_NUM\_INTERACTIONS}. A constant $h$ is cheaper and conservative and
+adequate for small deformations.
+
+\swentry{READ\_INITIAL\_SML\_FROM\_PARTICLE\_FILE}{1}
+Initial $h$ per particle from the input file instead of \code{sml} of the material. \textit{Why:} set-ups with
+variable resolution (e.g.\ refined around the impact point) or with relaxed initial states need individual $h$.
+
+\swentry{SML\_CORRECTION}{0}
+Grad-$h$ terms \citep{springel2002,price2012} (experimental): $h_i = h_\mathrm{fact}(m_i/\varrho_i)^{1/D}$ is
+iterated together with the kernel-sum density (Newton-Raphson), and the momentum and energy equations get the factor
+\begin{equation}
+ \Omega_i = 1 - \frac{\partial h_i}{\partial\varrho_i}\sum_j m_j\frac{\partial W_{ij}}{\partial h_i}, \qquad
+ \frac{\dd v_i^\alpha}{\dd t} = \sum_j m_j\left(\frac{\sigma_i^{\alpha\beta}}{\Omega_i\varrho_i^2}G_i^\beta
+  + \frac{\sigma_j^{\alpha\beta}}{\Omega_j\varrho_j^2}G_j^\beta\right).
+\end{equation}
+\textit{Why:} with variable $h$ the standard equations neglect $\nabla h$; the $\Omega$ terms restore exact energy
+and entropy conservation of the variational formulation. Not with \sw{VIRTUAL\_WALLS}.
+
+\swentry{AVERAGE\_KERNELS}{0}
+0: $W_{ij} = W(r_{ij}, (h_i + h_j)/2)$, partners within $(h_i + h_j)/2$; 1: $W_{ij} = [W(r_{ij}, h_i) +
+W(r_{ij}, h_j)]/2$, partners within $\max(h_i, h_j)$. Both are symmetric, $\nabla_iW_{ij} = -\nabla_jW_{ji}$.
+\textit{Why:} 0 needs one kernel evaluation per pair and finds fewer partners; 1 lets each particle act with its own
+$h$, which is better where neighbouring $h$ differ strongly (expanding material with \sw{VARIABLE\_SML}).
+
+\swentry{TOO\_MANY\_INTERACTIONS\_KILL\_PARTICLE}{1}
+A particle with more than \sw{MAX\_NUM\_INTERACTIONS} partners gets $h = 0$ (it no longer interacts) and the run
+continues, announced on stdout; with 0 the run stops. \textit{Why:} single particles in extreme compression must not
+stop a long run, but losing them is a modification of the physics, so it is reported.
+
+\swentry{DEAL\_WITH\_TOO\_MANY\_INTERACTIONS}{0}
+Instead, $h$ of that particle is reduced until it has fewer than \sw{MAX\_NUM\_INTERACTIONS} partners (gives up after
+a fixed number of reductions). \textit{Why:} keeps the particle in the simulation. Only with \sw{AVERAGE\_KERNELS} 0,
+since otherwise the pair support does not shrink with the particle's own $h$.
+
+\swentry{XSPH}{0}
+The particles move with the smoothed velocity
+$\dot{\vec x}_i = \vec v_i + \frac{1}{2}\sum_j (m_j/\bar\varrho_{ij})(\vec v_j - \vec v_i)W_{ij}$
+\citep{monaghan:1989}. \textit{Why:} reduces particle interpenetration and
+disorder in fluid flows. The advection velocity differs from the momentum velocity, which breaks the exact
+conservation of angular momentum by \code{kdk}.
+
+%------------------------------------------------------------------------------
+\subsection{Boundaries}
+
+\paragraph{\sw{BOUNDARY\_PARTICLE\_ID}~[$-1$], \sw{GHOST\_BOUNDARIES}~[0].}
+Material ID of boundary particles treated in \code{src/boundary.cu}, and ghost particles mirrored at planes defined in
+\code{boundary.cu} (ratio set by \code{-b}), which reflect the normal velocity. \textit{Why:} simple walls and floors
+for laboratory set-ups. Experimental; for no-slip floors the velocities can also be set directly in
+\code{boundary.cu}.
+
+\swentry{VIRTUAL\_WALLS}{0}
+Generalized wall boundary condition of \citet{adami2012}: particles of a material with a block \code{wall} in the
+material config do not move and take part in the SPH sums of the fluid particles $f$ with a state extrapolated
+from their non-wall neighbours (Shepard weights),
+\begin{align}
+ \vec v_w &= -\frac{\sum_f \vec v_f W_{wf}}{\sum_f W_{wf}} \quad\text{(no slip, wall at rest)},\\
+ \sigma_w &= \frac{\sum_f\left[\sigma_f - \varrho_f\,\vec g\cdot(\vec x_w - \vec x_f)\,\mathsf 1\right]W_{wf}}
+   {\sum_f W_{wf}}, \qquad
+ p_w = \frac{\sum_f\left[p_f + \varrho_f\,\vec g\cdot(\vec x_w - \vec x_f)\right]W_{wf}}{\sum_f W_{wf}},
+\end{align}
+and $\varrho$, $c_\mathrm{s}$, $S$ (and $\alpha_\mathrm{AV}$) as Shepard averages; with type 2 (free slip) the normal
+velocity is reflected and the wall shear stress vanishes. Use at least $h/\Delta x$ rows of wall particles.
+\textit{Why:} the hydrostatic term gives the wall the pressure that balances gravity, so a granular column or a liquid
+at rest stays at rest at the floor, and the mirrored velocity gives a no-slip condition without particle penetration;
+used in \code{test\_cases/granular\_collapse}. Not with \sw{GHOST\_BOUNDARIES} or \sw{SML\_CORRECTION}.
+
+%------------------------------------------------------------------------------
+\subsection{Output}
+
+\swentry{HDF5IO}{1}
+HDF5 input and output (requires libhdf5). \textit{Why:} self-describing, compressed, parallel-readable files; all
+diagnostics scripts and ParaView read them.
+
+\swentry{MORE\_OUTPUT}{1}
+Writes the minimum and maximum of $p$, $\varrho$, $e$ and $c_\mathrm{s}$ of each particle since the last output.
+\textit{Why:} peak pressures (shock levels, melting, damage) occur between two outputs and are otherwise lost.
+
+\swentry{MORE\_ANEOS\_OUTPUT}{0}
+Temperature, sound speed, entropy and phase flag from the ANEOS tables in the output. \textit{Why:} the
+thermodynamic state (melt and vapour fractions) is needed for post-processing of giant impacts.
+
+\swentry{OUTPUT\_GRAV\_ENERGY}{0}
+Gravitational energy $E_\mathrm{g} = -\frac12\sum_{i\neq j}Gm_im_j/r_{ij}$ (and with point masses) by direct
+summation at output times. \textit{Why:} energy balance of self-gravitating runs; $\mathcal O(N^2)$, hence optional.
+
+\swentry{BINARY\_INFO}{0}
+Writes \code{binary\_system.log} with semi-major axis and eccentricity of a binary of point masses. \textit{Why:}
+orbital evolution of binaries embedded in discs.
 
 
 \bibliographystyle{abbrvnat}
