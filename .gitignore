@@ -65,3 +65,13 @@ create_doc/
 examples/
 .vscode/
 miluphcuda
+# LaTeX build files
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.toc
+*.out
+*.synctex.gz
