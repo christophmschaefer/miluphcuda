@@ -859,7 +859,7 @@ waves slightly and is stable for $\theta \leq \sqrt 3$.
 \textit{Advantages:} the only integrator with error control: the step adapts automatically to impacts, shocks and
 contact, and the accuracy is set by one parameter; third-order accuracy of the accepted solution; mild numerical
 damping of waves, which makes it robust also with little artificial viscosity; the energy error of a hypervelocity
-impact is small (well below 1\,\% in \code{test\_cases/prater\_impact}). It is the reference integrator.
+impact is small (about $10^{-7}$ after \SI{1}{\micro\second} in \code{test\_cases/prater\_impact}). It is the reference integrator.
 \textit{Disadvantages:} three rhs per step plus the cost of rejected steps; the error thresholds
 (\code{MIN\_VEL\_CHANGE\_RK2}, \code{RK2\_TINY\_DENSITY}, \code{RK2\_TINY\_ENERGY}) are absolute values in code units;
 the angular momentum and the energy are conserved only to the accuracy $\epsilon$ and drift over long times (e.g.\
@@ -887,7 +887,8 @@ what the artificial viscosity does, the step with $\vec v^*$ is unstable for $\l
 v^{n+1/2}$ only for $\lambda\Delta t > 2$ (as Heun's method). For $\alpha = 1$, the largest eigenvalue of the
 artificial viscosity at the Courant step is $\lambda\Delta t = 1.4$--$1.8$ in 1D and $0.9$--$1.1$ in 3D: the 1D Sod
 test (\code{test\_cases/inviscid\_sph}) broke down at $t = 0.006$ with $\vec v^*$ and runs with $\vec v^{n+1/2}$ (up
-to 1.3 times the default step in 3D; shock position 0.8525 as with Heun, exact 0.8504). The price is the order: the
+to 1.3 times the default step in 3D). In miluphcuda, \code{-I kdk} now runs the Sod test with the default
+criteria in 164 steps (shock at 0.8495, exact 0.8504). The price is the order: the
 velocity-dependent forces are only of first order in $\Delta t$, the global error of a damped oscillator is
 $\mathcal O(\Delta t)$; without velocity-dependent forces the scheme stays of second order. The larger energy error of
 $\vec v^{n+1/2}$ is removed by the compatible energy update.
@@ -898,7 +899,7 @@ $\Delta t^2$), and, since the drift uses exactly the velocity of the kicks, the 
 $\vec L = \sum_i m_i \vec x_i\times\vec v_i$ is conserved to round-off for every step size if the forces are
 torque-free: with \sw{TENSORIAL\_CORRECTION\_CONSERVE\_ANGULAR\_MOMENTUM} and \sw{SPH\_EQU\_VERSION} 1, without
 \sw{XSPH}, boundaries, tree gravity and decoupled gravity. In \code{test\_cases/rotating\_sphere} the relative change of
-$L$ is $3$--$4\times10^{-15}$.
+$L$ is $2$--$3\times10^{-15}$.
 
 \paragraph{Limitation.} The prediction $Q^*$ and the kicks are exact only for quantities whose rates depend on the
 positions alone. The deviatoric stress and an integrated density have rates that depend on the velocities and act back
@@ -979,7 +980,38 @@ exactly antisymmetric ($\alpha$, $\beta$ of $i$). The update needs memory for $D
 interaction, twice. \textit{Advantage:} removes the first-order energy error of \code{kdk\_solid}: in \code{test\_cases/prater\_impact}
 the total energy is conserved to $4\times10^{-12}$ at the default step, in the Sod test to $5\times10^{-14}$.
 \textit{Disadvantage:} about 10\,\% more run time and the memory for the pair accelerations. \textit{Status:} default
-since December 2026; crater and validation runs against \code{rk2\_adaptive} still to be done.
+since December 2026, validated with the test cases in Table~\ref{tab:kdkvalidation}.
+
+\begin{table}[htb]
+\centering
+\small
+\caption{Reference values of \code{-I kdk} (for these set-ups \code{kdk\_solid}) with the second rhs at $\vec
+v^{n+1/2}$ and \sw{KDK\_COMPATIBLE\_ENERGY} 1, default time step, \code{cms\_devel} of 6 December 2026, GTX 1080 Ti.
+Details in the READMEs of the test cases.}
+\label{tab:kdkvalidation}
+\begin{tabular}{L{3.2cm} L{11.2cm}}
+\toprule
+test case & result \\
+\midrule
+\code{rotating\_sphere} & relative change of the angular momentum $2$--$3\times10^{-15}$
+ (\code{rk2\_adaptive}: $10^{-6}$) \\
+\code{inviscid\_sph} (Sod, 1D) & 164 steps, all checks pass, shock at 0.8495 (exact 0.8504), post-shock density
+ 0.268, total energy conserved to $5\times10^{-14}$; with $\vec v^*$ the run broke down at $t = 0.006$ \\
+\code{granular\_collapse} (res 100) & constant $\alpha$: run-out $x_{1\,\mathrm{cm}} = 37.2$\,cm, rms 0.21\,cm
+ (identical to \code{rk2\_adaptive}); \sw{INVISCID\_SPH}: 41.0\,cm, 0.53\,cm \\
+\code{prater\_impact} & $Y = 100$\,MPa, $\alpha = 1$, $\beta = 2$ (default): $p/d = 2.15$ ($+4.1$\,\%), $D/d = 3.58$
+ ($-13.6$\,\%); $Y = 276$\,MPa: $p/d = 1.66$, $D/d = 2.95$; total energy conserved to $4\times10^{-12}$ (1\,\si{\micro\second})
+ and $4\times10^{-15}$ (100\,\si{\micro\second}), about 1500 steps \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The Prater crater depends on the integrator much less than on the material model: with the static yield strength of
+6061-T6 (276\,MPa) it is about 25\,\% too small with every integrator, and it reacts about as strongly to the
+artificial viscosity as to the yield stress (from 276 to 100\,MPa, $D$ grows by 1.21 and $p$ by 1.30; from $\alpha =
+1$, $\beta = 2$ to $\alpha = 0.5$, $\beta = 0$ by another 1.32 and 1.25). No run reproduces the shape ($D/p = 1.66$--$1.78$
+instead of 2.0), which a constant yield stress without thermal softening and work hardening cannot be expected to
+do; 100\,MPa (the value in the text of \citealt{schaefer2016}) is an effective value for the regression test.
 
 \subsection{Time step criteria and recommendations}
 \paragraph{Courant condition.}
