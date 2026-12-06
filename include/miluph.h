@@ -374,7 +374,7 @@ enum {
     EULER_PC, ///< predictor corrector integrator with initial full step
     HEUN_RK4, ///< fancy coupled Heun/RK4 integrator for use with sims with gravitating point masses. The point masses are integrated using the higher order rk4 and the hydro/solid aka sph part is done with standard Heun (aka Euler PC)
     KDK, ///< kick-drift-kick (leapfrog) integrator, conserves angular momentum for torque-free forces
-    KDK_SOLID ///< kick-drift-kick with two rhs per step for SOLID and INTEGRATE_DENSITY, see kdk.h
+    KDK_SOLID ///< kick-drift-kick with two rhs per step for SOLID, INTEGRATE_DENSITY and INTEGRATE_ENERGY, see kdk.h
 };
 
 

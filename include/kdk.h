@@ -53,7 +53,7 @@
  * The pair forces have to be antisymmetric, m_i a_ij = -m_j a_ji, which they are except for pairs of materials with
  * different artificial viscosity parameters (alpha and beta of i).
  */
-#define KDK_COMPATIBLE_ENERGY 0
+#define KDK_COMPATIBLE_ENERGY 1
 #define KDK_COMPATIBLE (KDK_COMPATIBLE_ENERGY && INTEGRATE_ENERGY)
 
 #define NUM_THREADS_KDK_INTEGRATOR 256
@@ -77,11 +77,11 @@ void kdk_pairs_prepare(void);
 
 
 /**
- * @brief Kick-drift-kick (leapfrog) integrator, 2nd order.
+ * @brief Kick-drift-kick (leapfrog) integrator, 2nd order, 1st order in the velocity dependent forces.
  *
  * @details One rhs per step:
  *     v^{n+1/2} = v^n + dt/2 a^n,  x^{n+1} = x^n + dt v^{n+1/2},
- *     a^{n+1} = a(x^{n+1}, v^n + dt a^n, Q^n + dt dQ/dt^n),
+ *     a^{n+1} = a(x^{n+1}, v^n + dt/2 a^n, Q^n + dt dQ/dt^n),
  *     v^{n+1} = v^{n+1/2} + dt/2 a^{n+1},
  * and the same kicks for all other integrated quantities Q (density, energy, smoothing length, deviatoric stress,
  * damage, distention, ...). Since the drift uses exactly the velocity of the kicks, the scheme conserves the total
@@ -89,21 +89,22 @@ void kdk_pairs_prepare(void);
  * TENSORIAL_CORRECTION_CONSERVE_ANGULAR_MOMENTUM, and without XSPH, boundaries, tree gravity and decoupled gravity.
  *
  * The prediction of Q amplifies elastic and acoustic waves, where the rates of Q depend on the velocities and Q acts
- * back on the accelerations (deviatoric stress, integrated density), see kdk.cu. miluph.cu uses kdk_solid instead for
- * SOLID or INTEGRATE_DENSITY.
+ * back on the accelerations (deviatoric stress, integrated density, energy), see kdk.cu. miluph.cu uses kdk_solid
+ * instead for SOLID, INTEGRATE_DENSITY or INTEGRATE_ENERGY.
  */
 void kdk(void);
 
 /**
- * @brief Kick-drift-kick integrator with two rhs per step for SOLID and INTEGRATE_DENSITY, 2nd order.
+ * @brief Kick-drift-kick integrator with two rhs per step for SOLID, INTEGRATE_DENSITY and INTEGRATE_ENERGY.
  *
  * @details The integrated quantities Q are treated like positions, with rates centred in the step:
  *     v^{n+1/2} = v^n + dt/2 a^n,  x^{n+1/2} = x^n + dt/2 v^{n+1/2},
  *     Q^{n+1} = Q^n + dt dQ/dt(x^{n+1/2}, v^{n+1/2}, Q^n),  x^{n+1} = x^{n+1/2} + dt/2 v^{n+1/2},
- *     a^{n+1} = a(x^{n+1}, v^{n+1/2} + dt/2 a^n, Q^{n+1}),  v^{n+1} = v^{n+1/2} + dt/2 a^{n+1}.
- * Neutral for elastic and acoustic waves up to the stability limit, see kdk.cu. Same time step criteria and the same
- * conservation of the angular momentum as kdk. The total energy is conserved only to first order in dt, a few % at
- * the default time step in a hypervelocity impact; see kdk.cu.
+ *     a^{n+1} = a(x^{n+1}, v^{n+1/2}, Q^{n+1}),  v^{n+1} = v^{n+1/2} + dt/2 a^{n+1}.
+ * Neutral for elastic and acoustic waves up to the stability limit, 2nd order except for the velocity dependent forces
+ * (1st order, see kdk.cu). Same time step criteria and the same conservation of the angular momentum as kdk. Without
+ * KDK_COMPATIBLE_ENERGY the total energy is conserved only to first order in dt, a few % at the default time step in a
+ * hypervelocity impact; see kdk.cu.
  */
 void kdk_solid(void);
 
