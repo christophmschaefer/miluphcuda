@@ -1217,4 +1217,11 @@ void print_kdk_settings(void)
             KDK_COMPATIBLE_ENERGY);
 #endif
     fprintf(stdout, "    KDK_SMALLEST_DT: %g\n", KDK_SMALLEST_DT);
+#if PALPHA_POROSITY && !PALPHA_RETURN_MAPPING
+    /* see Sect. 4 of doc/porosity.md and test_cases/porous_impact */
+    fprintf(stderr, "Warning: kdk with PALPHA_POROSITY integrates alpha with the loading criterion from the sign of "
+            "dalphadt, rk2_adaptive only if the pressure increased over the step. In test_cases/porous_impact with "
+            "PALPHA_ELASTIC_RELOADING 0 the compacted and the ejected mass differ by factors of 1.7 and 2.3. "
+            "Use PALPHA_RETURN_MAPPING 1 with kdk.\n");
+#endif
 }

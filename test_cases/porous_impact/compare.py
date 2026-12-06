@@ -6,13 +6,14 @@ Usage: compare.py <run dir> <run dir> ...   (the first one is the reference)
 For the last output that all runs have, per run:
 - momentum of the target (materials 0 and 1, active particles) along z, and the momentum lost to the removed particles
   (removed_particles.txt, REMOVAL_LOG), in units of the projectile momentum;
-- target mass faster than 1, 10 and 100 m/s above the original surface (ejecta);
+- target mass faster than 10, 100 and 1000 m/s above the original surface (ejecta);
 - compaction: mass of matrix with alpha < alpha_0 - 0.01, depth of the compaction front below the impact point,
-  mean alpha of the matrix within 2 m of the impact point;
+  mass weighted mean alpha of the compacted matrix;
 - depth of the deepest projectile particle;
 - boulders: mean damage, fraction of the boulder mass with damage >= 0.999;
-- removed particles (number, mass), total energy E_kin + E_inn and its change over the run;
-and the relative difference of each quantity to the reference.
+- removed particles (number, mass), total energy E_kin + E_inn and its change since the start;
+and the relative difference of each quantity to the reference. Removed particles and energy refer to the time of the
+output, so that runs of different length can be compared.
 """
 import glob
 import os
@@ -37,7 +38,7 @@ def setup(d):
     return s
 
 
-def removed(d):
+def removed(d, t):
     f = os.path.join(d, "removed_particles.txt")
     if not os.path.exists(f):
         return 0, 0.0, 0.0
@@ -45,19 +46,21 @@ def removed(d):
     if not rows:
         return 0, 0.0, 0.0
     a = np.array([[float(x) for x in r] for r in rows])
+    a = a[a[:, 0] <= t * (1 + 1e-9)]
     # time id material pointmass reason mass dx dy dz dvx dvy dvz (relative to the point mass, which is at rest)
     m = a[:, 5]
     pz = np.sum(m * a[:, 11])
     return len(a), m.sum(), pz
 
 
-def energy(d):
+def energy(d, t):
     f = os.path.join(d, "conserved_quantities.log")
     if not os.path.exists(f):
         return np.nan, np.nan
     a = np.loadtxt(f, ndmin=2)
     e = a[:, 5] + a[:, 6]
-    return e[-1], e[-1] / e[0] - 1
+    k = np.argmin(np.abs(a[:, 0] - t))
+    return e[k], e[k] / e[0] - 1
 
 
 def metrics(d, fname, s):
@@ -73,11 +76,11 @@ def metrics(d, fname, s):
     p0 = mproj * vimp
     tgt = (mt == 0) | (mt == 1)
     out["p_z target / m_p v_imp"] = np.sum(m[tgt] * v[tgt, 2]) / p0
-    nrem, mrem, pzrem = removed(d)
+    nrem, mrem, pzrem = removed(d, out["t"])
     out["p_z removed / m_p v_imp"] = pzrem / p0
     above = tgt & (x[:, 2] > 0)
     speed = np.linalg.norm(v, axis=1)
-    for vt in (1.0, 10.0, 100.0):
+    for vt in (10.0, 100.0, 1000.0):
         out["ejecta mass, v > %g m/s [kg]" % vt] = np.sum(m[above & (speed > vt)])
     if alpha is not None:
         a0 = float(s.get("alpha_matrix", 1.818182))
@@ -86,8 +89,7 @@ def metrics(d, fname, s):
         r_axis = np.hypot(x[:, 0], x[:, 1])
         below = comp & (r_axis < 1.0)
         out["compaction front depth [m]"] = -x[below, 2].min() if below.any() else 0.0
-        near = (mt == 0) & (np.linalg.norm(x, axis=1) < 2.0)
-        out["mean alpha matrix, r < 2 m"] = alpha[near].mean() if near.any() else np.nan
+        out["mean alpha compacted matrix"] = np.sum(m[comp] * alpha[comp]) / np.sum(m[comp]) if comp.any() else np.nan
     pr = mt == 2
     out["deepest projectile particle [m]"] = -x[pr, 2].min() if pr.any() else np.nan
     if dmg is not None:
@@ -97,7 +99,7 @@ def metrics(d, fname, s):
             else np.nan
     out["removed particles"] = nrem
     out["removed mass [kg]"] = mrem
-    e, de = energy(d)
+    e, de = energy(d, out["t"])
     out["E_kin + E_inn [J]"] = e
     out["E_kin + E_inn, rel. change"] = de
     return out
@@ -117,20 +119,23 @@ def main():
     names = [os.path.basename(os.path.normpath(d)) for d in runs]
     print("porous impact, %s (t = %s)" % (fname, ", ".join("%.4g" % r["t"] for r in res)))
     w = max(len(k) for k in res[0])
-    print("%-*s" % (w, "") + "".join("%16s" % n for n in names) + "".join("%16s" % ("diff " + n) for n in names[1:]))
+    cw = max([16] + [len(n) + 2 for n in names])
+    dw = max([16] + [len(n) + 7 for n in names[1:]])
+    print("%-*s" % (w, "") + "".join("%*s" % (cw, n) for n in names) + "".join("%*s" % (dw, "diff " + n)
+                                                                               for n in names[1:]))
     for k in res[0]:
         if k == "t":
             continue
         vals = [r[k] for r in res]
-        line = "%-*s" % (w, k) + "".join("%16.5g" % v for v in vals)
+        line = "%-*s" % (w, k) + "".join("%*.5g" % (cw, v) for v in vals)
         ref = vals[0]
         for v in vals[1:]:
             if k.endswith("rel. change"):
-                line += "%16s" % ""
+                line += "%*s" % (dw, "")
             elif ref != 0 and np.isfinite(ref):
-                line += "%15.2f%%" % (100 * (v - ref) / abs(ref))
+                line += "%*.2f%%" % (dw - 1, 100 * (v - ref) / abs(ref))
             else:
-                line += "%16.3g" % (v - ref)
+                line += "%*.3g" % (dw, v - ref)
         print(line)
 
 

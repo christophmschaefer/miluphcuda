@@ -121,6 +121,15 @@ the time step: with too large steps the particles overshoot or lag behind the cr
 
 and check the result with `utils/postprocessing/p_alpha_model/p_alpha_convergence.py`.
 
+The loading criterion dP > 0 (Jutzi et al. 2008, eq. 23) is discretised differently by the integrators: with
+`-I rk2_adaptive`, α is integrated only if the pressure at the end of the step is larger than at its beginning, and
+otherwise kept; with `-I kdk`, the sign of dα/dt at the beginning and at the end of the step decides (dα/dt = 0 for
+unloading, `internal_forces.cu`), so every compressive phase of a noisy flow compacts. Without
+`PALPHA_ELASTIC_RELOADING`, a particle below the crush curve then compacts further whenever P > p_e. In
+`test_cases/porous_impact` (`PALPHA_ELASTIC_RELOADING 0`) kdk gives 1.7 times the compacted and 2.3 times the ejected
+mass of rk2_adaptive, while with `PALPHA_RETURN_MAPPING 1` both agree within 3 % (compacted) and 10 % (ejected mass).
+Use the return mapping with kdk; kdk prints a warning otherwise.
+
 **Return mapping (`PALPHA_RETURN_MAPPING 1`, cms_devel).** α is not integrated. For each evaluated state, α is
 determined from ρ and e: if the state with the distention α_hist of the last accepted step lies beyond the crush curve,
 α is the root of α − α_cc(P_s(αρ, e)/α) in [1, α_hist] (Newton iteration with bisection safeguard); otherwise α =

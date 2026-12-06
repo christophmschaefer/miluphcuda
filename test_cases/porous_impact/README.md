@@ -45,10 +45,43 @@ VARIANT=rm ./run.sh                                                  # PALPHA_RE
 ```
 
 `compare.py` prints for the last common output the momentum transferred to the target and lost to the removed
-particles (in units of the projectile momentum), the ejecta mass above 1, 10 and 100 m/s, the compacted matrix
-mass, the depth of the compaction front, the mean distention near the impact point, the depth of the projectile
+particles (in units of the projectile momentum), the ejecta mass above 10, 100 and 1000 m/s, the compacted matrix
+mass, the depth of the compaction front, the mean distention of the compacted matrix, the depth of the projectile
 material, the damage of the boulders, the removed particles and the total energy, each with its difference to the
-first run.
+first run. Removed particles and energy refer to the time of that output, so that shorter runs can be compared with
+the full ones, e.g. the convergence in the accuracy of rk2_adaptive up to 5 ms:
+
+```
+INTEGRATOR=rk2_adaptive Q=1e-5 NOUT=5 ./run.sh                      # run_prod_rk2_adaptive_Q1e-5
+./compare.py run_prod_rk2_adaptive run_prod_rk2_adaptive_Q1e-5 run_prod_kdk
+```
+
+## Results
+
+cpt-endor, `cms_devel` with patches 0032 - 0035, t = 20 ms, rk2_adaptive with -Q 1e-4 (reference) against kdk_solid:
+
+| quantity                         | prod rk2 | prod kdk | rm rk2  | rm kdk  |
+|----------------------------------|----------|----------|---------|---------|
+| p_z target / m_p v_imp           | -1.171   | -1.479   | -1.171  | -1.135  |
+| p_z removed / m_p v_imp          | 0.157    | 0.464    | 0.152   | 0.086   |
+| ejecta mass, v > 10 m/s [kg]     | 21669    | 49998    | 22148   | 20008   |
+| ejecta mass, v > 100 m/s [kg]    | 2309     | 13911    | 1619    | 1633    |
+| compacted matrix mass [kg]       | 5.77e5   | 9.60e5   | 5.74e5  | 5.56e5  |
+| compaction front depth [m]       | 5.83     | 6.56     | 5.83    | 5.82    |
+| deepest projectile particle [m]  | 2.49     | 2.53     | 2.25    | 1.85    |
+| boulders: mean damage            | 0.0052   | 0.279    | 0.0057  | 0.0080  |
+| removed mass [kg]                | 321      | 1511     | 293     | 300     |
+| E_kin + E_inn, change            | -19.6 %  | -26.6 %  | -18.2 % | -6.1 %  |
+
+With the switches of the DART runs (prod, `PALPHA_ELASTIC_RELOADING 0`), kdk compacts 1.7 times and ejects 2.3 times the
+mass of rk2_adaptive. The integrators discretise the loading criterion of the p-alpha model differently (Sect. 4 of
+`doc/porosity.md`): rk2_adaptive integrates alpha only if the pressure increased over the step, kdk compacts in every
+compressive phase. With the return mapping (rm) they agree within 3 % in the compaction and 10 % in the ejecta, and
+rk2_adaptive gives nearly the same compacted and ejected mass with and without it. Use `PALPHA_RETURN_MAPPING 1` with
+kdk. The fast variant behaves like prod; the switch at 10 ms conserves the energy (prod and fast have the same E_kin +
+E_inn at 20 ms, all removals happen before the switch). The energy change contains the energy of the removed particles,
+which is not logged; the different change of rk2_adaptive and kdk with the return mapping (-18 % and -6 % at almost the
+same removed mass) is not understood yet.
 
 ## Notes
 
