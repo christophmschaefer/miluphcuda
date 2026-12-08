@@ -26,6 +26,7 @@
 #include "config_parameter.h"
 #include "pressure.h"
 #include "aneos.h"
+#include "epsalpha.h"
 
 
 /*
@@ -242,11 +243,16 @@ __global__ void calculateSoundSpeed()
                 p.cs[i] = sqrt(p.K[i] / p.rho_0prime[i]);
 #endif
 #if EPSALPHA_POROSITY
-        /* Improvements to epsilon-alpha model by Collins et al 2010 */
         } else if (EOS_TYPE_EPSILON == matEOS[matId]) {
-            double c_s0 = sqrt(matBulkmodulus[matId]/matTillRho0[matId]);
-            double c_p0 = sqrt(matBulkmodulus[matId]/(matTillRho0[matId] / matporepsilon_alpha_0[matId]));
-            p.cs[i] = c_s0 + (p.alpha_epspor[i] - 1.0) / (matporepsilon_alpha_0[matId] - 1.0) * (c_p0 - c_s0);
+# if EPSALPHA_ELASTIC_RELOADING
+            /* distention of the current state, this kernel precedes calculatePressure() in the rhs */
+            p.alpha_epspor[i] = epsalpha_distention(p.epsilon_v[i], p_rhs.epsilon_v_hist[i], matId);
+# endif
+            /* matrix sound speed at the matrix state alpha rho (dP/drho at constant alpha), see epsalpha.h */
+            cs_sq = tillotson_cs_sq(p.rho[i] * p.alpha_epspor[i], p.e[i], matId);
+            p.cs[i] = epsalpha_cs_factor(p.alpha_epspor[i], matId) * sqrt(fmax(cs_sq, 0.0));
+            if (p.cs[i] < matcsLimit[matId])
+                p.cs[i] = matcsLimit[matId];
 #endif
         }
         // other material types have a constant soundspeed which is set in initializeSoundspeed()
@@ -281,8 +287,10 @@ __global__ void initializeSoundspeed()
         } else if (EOS_TYPE_REGOLITH == matEOS[matId]) {
             //sound speed in soil is typically between 450 and 600 m/s according to Ha H. Bui 2008
             p.cs[i] = 500.0;
-//        } else if (EOS_TYPE_EPSILON == matEOS[matId]) {
-//            p.cs[i] = sqrt(matBulkmodulus[matId]/matTillRho0[matId]);
+#if EPSALPHA_POROSITY
+        } else if (EOS_TYPE_EPSILON == matEOS[matId]) {
+            p.cs[i] = matporepsilon_cs_porous[matId];
+#endif
         }
     }
 }

@@ -200,6 +200,7 @@ double *matporepsilon_alpha_0_d;
 double *matporepsilon_epsilon_e_d;
 double *matporepsilon_epsilon_x_d;
 double *matporepsilon_epsilon_c_d;
+double *matporepsilon_cs_porous_d;
 
 double *matjc_y0_d;
 double *matjc_B_d;
@@ -264,6 +265,7 @@ __constant__ double *matporepsilon_alpha_0;
 __constant__ double *matporepsilon_epsilon_e;
 __constant__ double *matporepsilon_epsilon_x;
 __constant__ double *matporepsilon_epsilon_c;
+__constant__ double *matporepsilon_cs_porous;
 
 __constant__ double *matjc_y0;
 __constant__ double *matjc_B;
@@ -588,6 +590,7 @@ void transferMaterialsToGPU()
         double *porepsilon_epsilon_e = (double*)calloc(numberOfElements, sizeof(double));
         double *porepsilon_epsilon_x = (double*)calloc(numberOfElements, sizeof(double));
         double *porepsilon_epsilon_c = (double*)calloc(numberOfElements, sizeof(double));
+        double *porepsilon_cs_porous = (double*)calloc(numberOfElements, sizeof(double));
 #endif
 #if SOLID
         double *young_modulus = (double*)calloc(numberOfElements, sizeof(double));
@@ -817,9 +820,51 @@ void transferMaterialsToGPU()
             config_setting_lookup_float(subset, "till_B", &till_B[ID]);
             config_setting_lookup_float(subset, "till_alpha", &till_alpha[ID]);
             config_setting_lookup_float(subset, "till_beta", &till_beta[ID]);
+#if EPSALPHA_POROSITY
+            if (eos[ID] == EOS_TYPE_EPSILON) {
+                /* the compaction curve alpha_cc(eps_v) must be a monotonic and C^1 curve, see epsalpha.h */
+                double eps_c_given, alpha_x, eps_c_cont;
+                int has_eps_c = config_setting_lookup_float(subset, "porepsilon_epsilon_c", &eps_c_given);
+
+                if (!(porepsilon_alpha_0[ID] > 1.0) || !(porepsilon_kappa[ID] > 0.0)
+                        || !(porepsilon_epsilon_x[ID] < porepsilon_epsilon_e[ID])) {
+                    fprintf(stderr, "Error. Material %d (eps-alpha model) needs porepsilon_alpha_0 > 1, "
+                            "porepsilon_kappa > 0 and porepsilon_epsilon_x < porepsilon_epsilon_e.\n", ID);
+                    exit(EXIT_FAILURE);
+                }
+                alpha_x = porepsilon_alpha_0[ID] * exp(porepsilon_kappa[ID]
+                        * (porepsilon_epsilon_x[ID] - porepsilon_epsilon_e[ID]));
+                if (!(alpha_x > 1.0)) {
+                    fprintf(stderr, "Error. Material %d (eps-alpha model): the distention at epsilon_x is %g, it has to "
+                            "be > 1.\n", ID, alpha_x);
+                    exit(EXIT_FAILURE);
+                }
+                /* the power-law branch ends with alpha = 1 and slope 0 at eps_c, its slope at epsilon_x equals the one
+                   of the exponential branch for eps_c = eps_x + 2 (1 - alpha_x) / (kappa alpha_x) */
+                eps_c_cont = porepsilon_epsilon_x[ID] + 2.0 * (1.0 - alpha_x) / (porepsilon_kappa[ID] * alpha_x);
+                if (!has_eps_c) {
+                    porepsilon_epsilon_c[ID] = eps_c_cont;
+                    fprintf(stdout, "Material %d (eps-alpha model): porepsilon_epsilon_c not given, set to %e "
+                            "(continuous slope at epsilon_x).\n", ID, eps_c_cont);
+                } else if (!(porepsilon_epsilon_c[ID] < porepsilon_epsilon_x[ID])) {
+                    fprintf(stderr, "Error. Material %d (eps-alpha model): porepsilon_epsilon_c = %g has to be < "
+                            "epsilon_x = %g.\n", ID, porepsilon_epsilon_c[ID], porepsilon_epsilon_x[ID]);
+                    exit(EXIT_FAILURE);
+                } else if (fabs(porepsilon_epsilon_c[ID] - eps_c_cont) > 1e-6 * fmax(1.0, fabs(eps_c_cont))) {
+                    fprintf(stderr, "WARNING: material %d (eps-alpha model): porepsilon_epsilon_c = %g, the slope of "
+                            "alpha(eps_v) is continuous at epsilon_x for epsilon_c = %g.\n",
+                            ID, porepsilon_epsilon_c[ID], eps_c_cont);
+                }
+                /* sound speed of the uncompacted material at rest (alpha = alpha_0). At constant alpha the elastic waves of
+                   this model run with the sound speed of the matrix at the matrix state (epsalpha.h); the default
+                   cs_porous = sqrt(till_A / till_rho_0) gives exactly that, a smaller value reduces it linearly in alpha */
+                if (!config_setting_lookup_float(subset, "cs_porous", &porepsilon_cs_porous[ID]))
+                    porepsilon_cs_porous[ID] = sqrt(till_A[ID] / till_rho_0[ID]);
+            }
+#endif
             // read cs_limit or set default
   	        if( !config_setting_lookup_float(subset, "cs_limit", &csLimit[ID]) ) {
-                if( eos[ID] == EOS_TYPE_TILLOTSON  ||  eos[ID] == EOS_TYPE_JUTZI ) {
+                if( eos[ID] == EOS_TYPE_TILLOTSON  ||  eos[ID] == EOS_TYPE_JUTZI  ||  eos[ID] == EOS_TYPE_EPSILON ) {
   		            csLimit[ID] = 0.01 * sqrt(till_A[ID]/till_rho_0[ID]);
                 } else if( eos[ID] == EOS_TYPE_ANEOS  ||  eos[ID] == EOS_TYPE_JUTZI_ANEOS ) {
                     csLimit[ID] = 0.01 * g_aneos_bulk_cs[ID];
@@ -1160,6 +1205,7 @@ void transferMaterialsToGPU()
         cudaVerify(cudaMalloc((void **)&matporepsilon_epsilon_e_d, numberOfElements*sizeof(double)));
         cudaVerify(cudaMalloc((void **)&matporepsilon_epsilon_x_d, numberOfElements*sizeof(double)));
         cudaVerify(cudaMalloc((void **)&matporepsilon_epsilon_c_d, numberOfElements*sizeof(double)));
+        cudaVerify(cudaMalloc((void **)&matporepsilon_cs_porous_d, numberOfElements*sizeof(double)));
 #endif
 #if NAVIER_STOKES
         cudaVerify(cudaMalloc((void **)&matnu_d, numberOfElements*sizeof(double)));
@@ -1506,11 +1552,13 @@ void transferMaterialsToGPU()
         cudaVerify(cudaMemcpy(matporepsilon_epsilon_e_d, porepsilon_epsilon_e, numberOfElements*sizeof(double), cudaMemcpyHostToDevice));
         cudaVerify(cudaMemcpy(matporepsilon_epsilon_x_d, porepsilon_epsilon_x, numberOfElements*sizeof(double), cudaMemcpyHostToDevice));
         cudaVerify(cudaMemcpy(matporepsilon_epsilon_c_d, porepsilon_epsilon_c, numberOfElements*sizeof(double), cudaMemcpyHostToDevice));
+        cudaVerify(cudaMemcpy(matporepsilon_cs_porous_d, porepsilon_cs_porous, numberOfElements*sizeof(double), cudaMemcpyHostToDevice));
         cudaVerify(cudaMemcpyToSymbol(matporepsilon_kappa, &matporepsilon_kappa_d, sizeof(void*)));
         cudaVerify(cudaMemcpyToSymbol(matporepsilon_alpha_0, &matporepsilon_alpha_0_d, sizeof(void*)));
         cudaVerify(cudaMemcpyToSymbol(matporepsilon_epsilon_e, &matporepsilon_epsilon_e_d, sizeof(void*)));
         cudaVerify(cudaMemcpyToSymbol(matporepsilon_epsilon_x, &matporepsilon_epsilon_x_d, sizeof(void*)));
         cudaVerify(cudaMemcpyToSymbol(matporepsilon_epsilon_c, &matporepsilon_epsilon_c_d, sizeof(void*)));
+        cudaVerify(cudaMemcpyToSymbol(matporepsilon_cs_porous, &matporepsilon_cs_porous_d, sizeof(void*)));
 #endif
 
         cudaVerify(cudaMemcpyToSymbol(matSml, &matSml_d, sizeof(void*)));
@@ -1778,6 +1826,8 @@ void transferMaterialsToGPU()
                     fprintf(stdout, "\t\t epsilon_e \t %e \n", porepsilon_epsilon_e[i]);
                     fprintf(stdout, "\t\t epsilon_x \t %e \n", porepsilon_epsilon_x[i]);
                     fprintf(stdout, "\t\t epsilon_c \t %e \n", porepsilon_epsilon_c[i]);
+                    fprintf(stdout, "\t\t cs_porous \t %e \n", porepsilon_cs_porous[i]);
+                    break;
 #endif
                 case (EOS_TYPE_ANEOS):
                     strcpy(eos_type, "              ANEOS");
@@ -2066,6 +2116,7 @@ void transferMaterialsToGPU()
         free(porepsilon_epsilon_e);
         free(porepsilon_epsilon_x);
         free(porepsilon_epsilon_c);
+        free(porepsilon_cs_porous);
 #endif
 #if JC_PLASTICITY
         free(jc_y0);
@@ -2194,6 +2245,7 @@ void cleanupMaterials()
     cudaVerify(cudaFree(matporepsilon_epsilon_e_d));
     cudaVerify(cudaFree(matporepsilon_epsilon_x_d));
     cudaVerify(cudaFree(matporepsilon_epsilon_c_d));
+    cudaVerify(cudaFree(matporepsilon_cs_porous_d));
     cudaVerify(cudaFree(matjc_y0_d));
     cudaVerify(cudaFree(matjc_B_d));
     cudaVerify(cudaFree(matjc_n_d));

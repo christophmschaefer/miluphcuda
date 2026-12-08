@@ -27,6 +27,7 @@
 #include "config_parameter.h"
 #include "miluph.h"
 #include "aneos.h"
+#include "epsalpha.h"
 #include <float.h>
 #if MURDOCH_ENVELOPE
 #include "murdoch_envelope.h"
@@ -570,6 +571,10 @@ __global__ void calculatePressure() {
         } else if (EOS_TYPE_EPSILON == matEOS[matId]) {
             double pressure_solid, dpdrho, dpde;
 
+#if EPSALPHA_ELASTIC_RELOADING
+            /* distention of the current state: compaction curve at the maximum compaction of the history */
+            p.alpha_epspor[i] = epsalpha_distention(p.epsilon_v[i], p_rhs.epsilon_v_hist[i], matId);
+#endif
             /* the matrix EOS is evaluated at the matrix density alpha * rho */
             tillotson_eos(p.rho[i] * p.alpha_epspor[i], p.e[i], matId, &pressure_solid, &dpdrho, &dpde);
             pressure = pressure_solid / p.alpha_epspor[i]; /* from the P-alpha model which is also used here */

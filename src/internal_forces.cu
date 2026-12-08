@@ -31,6 +31,7 @@
 #include "linalg.h"
 #include "viscosity.h"
 #include "kdk.h"
+#include "epsalpha.h"
 
 
 
@@ -1176,6 +1177,13 @@ __global__ void internalForces(int *interactions) {
         double drhodt_palpha = p.drhodt[i];
 #endif
 
+#if EPSALPHA_POROSITY
+        /* volumetric strain rate of the eps-alpha model, nabla.v = -(1/rho) drho/dt with the continuity equation of
+           this rhs; taken before p.drhodt is set to zero for density_via_kernel_sum. The integral of this rate is
+           ln(rho_0/rho), independent of SOLID or HYDRO. */
+        double divv_eps = -p.drhodt[i] / p.rho[i];
+#endif
+
 #if INTEGRATE_DENSITY
         // if the density is calculated via kernel sum, we set drhodt to 0 here again (no integration of rho)
         if (matdensity_via_kernel_sum[p_rhs.materialId[i]]) {
@@ -1272,20 +1280,30 @@ __global__ void internalForces(int *interactions) {
         }
 #endif
 
-#if EPSALPHA_POROSITY
+#if EPSALPHA_POROSITY && EPSALPHA_ELASTIC_RELOADING
+        /* The strain is the integral of the trace of the strain rate, for compression and expansion. The distention is
+           not integrated but evaluated from the state, alpha = alpha_cc(min(eps_v, eps_hist)), see epsalpha.h and
+           calculatePressure(). dalpha_epspordt is the rate at which the compaction proceeds (only for a particle at its
+           compaction history), as a measure for the time step limits of the integrators. */
+        if (matEOS[matId] == EOS_TYPE_EPSILON) {
+            p.depsilon_vdt[i] = divv_eps;
+            p.dalpha_epspordt[i] = 0.0;
+            if (divv_eps < 0.0 && p.epsilon_v[i] <= p_rhs.epsilon_v_hist[i])
+                p.dalpha_epspordt[i] = epsalpha_dcrushcurve(p.epsilon_v[i], matId) * divv_eps;
+        } else {
+            p.dalpha_epspordt[i] = 0.0;
+            p.depsilon_vdt[i] = 0.0;
+        }
+#elif EPSALPHA_POROSITY
         /* calculate the change in epsilon and alpha per time */
         if (matEOS[matId] == EOS_TYPE_EPSILON) {
             double dalpha_epspordeps = 0.0;
-            p.depsilon_vdt[i] = 0.0;
-            int f;
             double kappa = matporepsilon_kappa[matId];
             double alpha_0 = matporepsilon_alpha_0[matId];
             double eps_e = matporepsilon_epsilon_e[matId];
             double eps_x = matporepsilon_epsilon_x[matId];
             double eps_c = matporepsilon_epsilon_c[matId];
-            for (f = 0; f < DIM; f++) {
-                p.depsilon_vdt[i] += edot[f][f];
-            }
+            p.depsilon_vdt[i] = divv_eps;
             if (p.alpha_epspor[i] <= 1.0) {
                 p.dalpha_epspordt[i] = 0.0;
                 p.alpha_epspor[i] = 1.0;
@@ -1412,12 +1430,22 @@ __global__ void internalForces(int *interactions) {
                                                    + dSdt_rot
                                                    - 1.0 / p.alpha_jutzi[i] * p.S[stressIndex(i,d,e)] * p.dalphadt[i];
 #  endif
-                    } else {
+                    } else
+# endif
+# if EPSALPHA_POROSITY && STRESS_EPSALPHA_POROSITY
+                    if (matEOS[matId] == EOS_TYPE_EPSILON) {
+                        /* as for the p-alpha model (f = 1 branch above): p.S holds S/alpha with the matrix deviator S,
+                           d(S/alpha)/dt = (1/alpha) dS/dt - (S/alpha) (1/alpha) dalpha/dt. dalpha_epspordt is the
+                           rate of alpha_cc(min(eps_v, eps_hist)), zero during elastic unloading and reloading. */
+                        p.dSdt[stressIndex(i,d,e)] = 1.0 / p.alpha_epspor[i] * p.dSdt[stressIndex(i,d,e)]
+                                                   + dSdt_rot
+                                                   - 1.0 / p.alpha_epspor[i] * p.S[stressIndex(i,d,e)]
+                                                     * p.dalpha_epspordt[i];
+                    } else
+# endif
+                    {
                         p.dSdt[stressIndex(i,d,e)] += dSdt_rot;
                     }
-# else
-                    p.dSdt[stressIndex(i,d,e)] += dSdt_rot;
-# endif
                 }
             }
 

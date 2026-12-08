@@ -30,11 +30,12 @@
 #include "float.h"
 
 // we need these material globals in scope
-#if SIRONO_POROSITY || (PALPHA_POROSITY && PALPHA_RETURN_MAPPING)
+#if SIRONO_POROSITY || (PALPHA_POROSITY && PALPHA_RETURN_MAPPING) || EPSALPHA_POROSITY
 #ifndef _CONFIG_PARAMETER_H
 #include "config_parameter.h"
 #endif
 #endif
+#include "epsalpha.h"
 
 #if PALPHA_POROSITY
 
@@ -283,4 +284,59 @@ __global__ void calculateTensileStrength()
     }
 }
 
+#endif
+
+#if EPSALPHA_POROSITY && EPSALPHA_ELASTIC_RELOADING
+/*
+ * Compaction history of the eps-alpha model, see EPSALPHA_ELASTIC_RELOADING in parameter.h. The distention is
+ * alpha = alpha_cc(min(eps_v, eps_hist)), where eps_hist is the minimum of eps_v over the accepted states. alpha
+ * is therefore a function of the state, which is evaluated at the start of each rhs (calculateSoundSpeed()), and
+ * independent of the time step and of the stages of the integrator.
+ */
+__global__ void epsalphaInitHistory(void)
+{
+    register int i, inc, matId;
+
+    inc = blockDim.x * gridDim.x;
+    for (i = threadIdx.x + blockIdx.x * blockDim.x; i < numParticles; i += inc) {
+        matId = p_rhs.materialId[i];
+        if (matId < 0 || matEOS[matId] != EOS_TYPE_EPSILON) {
+            p_rhs.epsilon_v_hist[i] = 0.0;
+            continue;
+        }
+        /* alpha of the input file defines the compaction of the initial state, also for a restart */
+        p_rhs.epsilon_v_hist[i] = epsalpha_inverse(p_rhs.alpha_epspor[i], matId);
+    }
+}
+
+__global__ void epsalphaCommitHistory(void)
+{
+    register int i, inc, matId;
+    double alpha_int, alpha;
+# if SOLID && STRESS_EPSALPHA_POROSITY
+    int k;
+# endif
+
+    inc = blockDim.x * gridDim.x;
+    for (i = threadIdx.x + blockIdx.x * blockDim.x; i < numParticles; i += inc) {
+        matId = p_rhs.materialId[i];
+        if (matId < 0 || matEOS[matId] != EOS_TYPE_EPSILON)
+            continue;
+        p_rhs.epsilon_v_hist[i] = fmin(p_rhs.epsilon_v_hist[i], p.epsilon_v[i]);
+        /* alpha of the accepted state is the algebraic one, not the time integral of dalpha/dt that the integrators
+           have added up in this step: output, restart and history are then consistent */
+        alpha_int = p.alpha_epspor[i];
+        alpha = epsalpha_crushcurve(p_rhs.epsilon_v_hist[i], matId);
+        if (alpha == alpha_int)
+            continue;
+# if SOLID && STRESS_EPSALPHA_POROSITY
+        /* p.S = S/alpha with the matrix deviator S was integrated with the integrated alpha (term -S/alpha dalpha/dt in
+           internal_forces.cu); the matrix deviator S = alpha p.S is kept when alpha is replaced, as in the return
+           mapping of the p-alpha model */
+        for (k = 0; k < DIM*DIM; k++)
+            p.S[i*DIM*DIM + k] *= alpha_int / alpha;
+# endif
+        p.alpha_epspor[i] = alpha;
+    }
+}
 #endif

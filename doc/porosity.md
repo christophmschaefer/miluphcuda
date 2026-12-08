@@ -171,6 +171,14 @@ group; `cs_porous` is set to the matrix sound speed of the new medium. The crush
 * Sirono model, modified by Geretshauser et al. (`SIRONO_POROSITY`, EOS type 10), for highly porous aggregates of
   dust; parameters `porsirono_*`.
 * ε-α model (`EPSALPHA_POROSITY`, EOS type 11, Wünnemann et al. 2006), compaction as function of the volumetric
-  strain; parameters `porepsilon_*`, `utils/postprocessing/eps_alpha_model/` for diagnostics.
+  strain; parameters `porepsilon_*`, `utils/postprocessing/eps_alpha_model/` for diagnostics. With
+  `EPSALPHA_ELASTIC_RELOADING 1` (cms_devel) α = α_cc(min ε_v) over the history of the particle, i.e. compaction is
+  irreversible and elastic reloading does not change α; ε_v is integrated from div v = −(dρ/dt)/ρ (ε_v = ln(ρ_0/ρ)).
+  Sound speed: the matrix sound speed at the matrix state, c_s(αρ, e) of the Tillotson EOS, which is dP/dρ at constant
+  α; an optional `cs_porous` < sqrt(A/ρ_0) reduces it linearly in α (factor cs_porous/sqrt(A/ρ_0) at α = α_0). For
+  SOLID, `STRESS_EPSALPHA_POROSITY 1` (default) treats the deviatoric stress as for the p-alpha model: S/α with the
+  matrix deviator S, shear modulus G/α in the plasticity; when α is set to
+  the algebraic value after an accepted step, p.S is rescaled so that the matrix deviator S is kept. Test case: `test_cases/porous_epsalpha` (written but not
+  yet run, 1D HYDRO only).
 
 These are less tested than the p-alpha model.

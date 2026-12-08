@@ -478,7 +478,14 @@ __global__ void setTimestep_heun(double *forcesPerBlock, double *courantPerBlock
         }
 
         if (p.depsilon_vdt[i] != 0) {
+# if EPSALPHA_ELASTIC_RELOADING
+            /* eps_v is the total strain and may pass through zero during unloading; the scale is the largest
+               compaction of the history, not the current value */
+            temp = SAFETY_FIRST * (fmax(fabs(p.epsilon_v[i]), fabs(p_rhs.epsilon_v_hist[i])) + epsilon_vmin_d)
+                / fabs(p.depsilon_vdt[i]);
+# else
             temp = SAFETY_FIRST * (fabs(p.epsilon_v[i])+epsilon_vmin_d)/fabs(p.depsilon_vdt[i]);
+# endif
             dtepsilon_v = min(temp, dtepsilon_v);
         }
 #endif

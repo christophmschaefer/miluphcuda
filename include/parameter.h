@@ -314,8 +314,23 @@
 
 // Sirono model modified by Geretshauser (2009/10)
 #define SIRONO_POROSITY 0
-// eps-alpha model implemented following Wuennemann
+// eps-alpha model implemented following Wuennemann et al. (2006), Icarus 180, 514, with a Tillotson matrix (EOS type 11)
 #define EPSALPHA_POROSITY 0
+// Compaction history in the eps-alpha model. The distention is a function of the maximum compaction the material has
+// experienced, alpha = alpha_cc(eps_min), with eps_min the minimum of the volumetric strain eps_v over the whole
+// history (compaction is irreversible, the pores do not heal).
+// With 1, eps_v is the total volumetric strain (integral of the trace of the strain rate, also during expansion), the
+// minimum eps_min of the accepted states is kept as history, and alpha = alpha_cc(min(eps_v, eps_min)) is evaluated
+// from the current state at the start of each rhs. A particle that was unloaded and is compressed again reacts
+// elastically (alpha constant) until eps_v reaches eps_min again, and alpha does not depend on the time step. The
+// history of a restart follows from alpha in the input file (alpha_cc^-1), alpha is not integrated in time.
+// With 0, alpha is integrated with dalpha/dt = dalpha_cc/deps * deps_v/dt, and eps_v only sums up the compression
+// (the rate is set to 0 for expansion): after unloading, any further compression compacts again, also if eps_v has
+// not reached the earlier minimum, and a divergence that oscillates around zero ratchets alpha down.
+#define EPSALPHA_ELASTIC_RELOADING 1
+// SOLID: the deviatoric stress of the eps-alpha model is affected by the distention, as STRESS_PALPHA_POROSITY:
+// p.S holds S/alpha with the matrix deviator S, the shear modulus of the porous material is G/alpha
+#define STRESS_EPSALPHA_POROSITY 1
 
 // max number of activation thresholds per particle, only required for FRAGMENTATION, otherwise set to 1
 #define MAX_NUM_FLAWS 1

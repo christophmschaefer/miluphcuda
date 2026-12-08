@@ -196,6 +196,12 @@ static void print_compile_information(void)
     strcpy(yesno, "no");
 #endif
     fprintf(stdout, "P-alpha model (distention) affects S tensor:\t  %s\n", yesno);
+#if EPSALPHA_POROSITY && STRESS_EPSALPHA_POROSITY
+    strcpy(yesno, "yes");
+#else
+    strcpy(yesno, "no");
+#endif
+    fprintf(stdout, "eps-alpha model (distention) affects S tensor:\t  %s\n", yesno);
 #if SIRONO_POROSITY
     strcpy(yesno, "yes");
 #else

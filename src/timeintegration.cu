@@ -25,6 +25,7 @@
 #include "timeintegration.h"
 #include "tree.h"
 #include "porosity.h"
+#include "epsalpha.h"
 #include "pressure.h"
 #include "plasticity.h"
 #include "soundspeed.h"
@@ -218,6 +219,12 @@ void initIntegration()
     palpha_commit_pending = TRUE;
 #endif
 
+#if EPSALPHA_POROSITY && EPSALPHA_ELASTIC_RELOADING
+    /* compaction history of the eps-alpha model from the distention of the initial state */
+    cudaVerifyKernel((epsalphaInitHistory<<<numberOfMultiprocessors*4, NUM_THREADS_512>>>()));
+    cudaVerify(cudaDeviceSynchronize());
+#endif
+
     cudaVerifyKernel((initializeSoundspeed<<<numberOfMultiprocessors*4, NUM_THREADS_512>>>()));
 #if INVISCID_SPH
     cudaVerifyKernel((initInviscidSPH<<<numberOfMultiprocessors*4, NUM_THREADS_512>>>()));
@@ -237,6 +244,11 @@ void afterIntegrationStep(void)
 #if PALPHA_POROSITY && PALPHA_RETURN_MAPPING
     /* the next rhs evaluates the accepted state and commits its distention as history of the return mapping */
     palpha_commit_pending = TRUE;
+#endif
+#if EPSALPHA_POROSITY && EPSALPHA_ELASTIC_RELOADING
+    /* maximum compaction of the accepted state, history of the eps-alpha model */
+    cudaVerifyKernel((epsalphaCommitHistory<<<numberOfMultiprocessors*4, NUM_THREADS_512>>>()));
+    cudaVerify(cudaDeviceSynchronize());
 #endif
 #if GRAVITATING_POINT_MASSES
     /* particles outside rmax or inside rmin of a point mass, removed only after complete steps */

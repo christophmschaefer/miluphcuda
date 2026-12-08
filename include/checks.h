@@ -238,6 +238,14 @@
 # error You set PALPHA_RETURN_MAPPING but not PALPHA_POROSITY in parameter.h.
 #endif
 
+#if EPSALPHA_POROSITY && !defined(EPSALPHA_ELASTIC_RELOADING)
+# warning EPSALPHA_ELASTIC_RELOADING is not defined in parameter.h, the old eps-alpha model (alpha integrated, no compaction history) is used. Add 'define EPSALPHA_ELASTIC_RELOADING 1' (see include/parameter.h).
+#endif
+
+#if EPSALPHA_POROSITY && SOLID && !STRESS_EPSALPHA_POROSITY
+# warning EPSALPHA_POROSITY with SOLID but STRESS_EPSALPHA_POROSITY 0 (or not defined): the deviatoric stress and the plasticity do not see the distention.
+#endif
+
 #if PALPHA_RETURN_MAPPING && !PALPHA_ELASTIC_RELOADING
 # error PALPHA_RETURN_MAPPING requires PALPHA_ELASTIC_RELOADING 1 in parameter.h.
 #endif

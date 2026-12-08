@@ -1037,6 +1037,10 @@ int init_allocate_memory(void)
     cudaVerify(cudaMalloc((void**)&p_device.dalpha_epspordt, memorySizeForParticles));
     cudaVerify(cudaMalloc((void**)&p_device.epsilon_v, memorySizeForParticles));
     cudaVerify(cudaMalloc((void**)&p_device.depsilon_vdt, memorySizeForParticles));
+# if EPSALPHA_ELASTIC_RELOADING
+    cudaVerify(cudaMalloc((void**)&p_device.epsilon_v_hist, memorySizeForParticles));
+    cudaVerify(cudaMemset(p_device.epsilon_v_hist, 0, memorySizeForParticles));
+# endif
 #endif
 
 	cudaVerify(cudaMalloc((void**)&p_device.x, memorySizeForTree));
@@ -1517,6 +1521,9 @@ int free_memory()
     cudaVerify(cudaFree(p_device.dalpha_epspordt));
     cudaVerify(cudaFree(p_device.epsilon_v));
     cudaVerify(cudaFree(p_device.depsilon_vdt));
+# if EPSALPHA_ELASTIC_RELOADING
+    cudaVerify(cudaFree(p_device.epsilon_v_hist));
+# endif
 #endif
 
 	cudaVerify(cudaFreeHost(p_host.x));

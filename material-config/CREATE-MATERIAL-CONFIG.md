@@ -656,7 +656,13 @@ For `EPSALPHA_POROSITY` and *eos.type = 11* (Tillotson matrix):
         eos.porepsilon_epsilon_e    float   0.          volumetric strain at the elastic limit
         eos.porepsilon_epsilon_x    float   0.          volumetric strain at the transition to the power-law
                                                         regime
-        eos.porepsilon_epsilon_c    float   0.          volumetric strain of full compaction
+        eos.porepsilon_epsilon_c    float   (auto)      volumetric strain of full compaction; if omitted it is set from
+                                                        the continuity of the slope at epsilon_x; a different value
+                                                        gives a warning (kink in alpha_cc)
+        eos.cs_porous               float   sqrt(till_A/till_rho_0)  the sound speed is the Tillotson sound speed of
+                                                        the matrix at alpha*rho, multiplied by a factor linear in
+                                                        alpha between 1 (alpha = 1) and cs_porous/sqrt(till_A/
+                                                        till_rho_0) (alpha = alpha_0), i.e. 1 by default
 
 --------------------------------
 

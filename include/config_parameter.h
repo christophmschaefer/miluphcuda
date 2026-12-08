@@ -79,6 +79,7 @@ extern double *matporepsilon_alpha_0_d;
 extern double *matporepsilon_epsilon_e_d;
 extern double *matporepsilon_epsilon_x_d;
 extern double *matporepsilon_epsilon_c_d;
+extern double *matporepsilon_cs_porous_d;
 
 extern double *mat_f_sml_min_d;
 extern double *mat_f_sml_max_d;
@@ -255,6 +256,7 @@ extern __constant__ double *matporepsilon_alpha_0;
 extern __constant__ double *matporepsilon_epsilon_e;
 extern __constant__ double *matporepsilon_epsilon_x;
 extern __constant__ double *matporepsilon_epsilon_c;
+extern __constant__ double *matporepsilon_cs_porous;
 
 #if JC_PLASTICITY
 extern __constant__ double *matjc_y0;

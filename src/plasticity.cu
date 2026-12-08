@@ -522,6 +522,10 @@ __global__ void plasticityModel(void) {
                 || matEOS[mid] == EOS_TYPE_JUTZI_ANEOS)
                 G_eff /= p.alpha_jutzi[i];
 # endif
+# if EPSALPHA_POROSITY && STRESS_EPSALPHA_POROSITY
+            if (matEOS[mid] == EOS_TYPE_EPSILON)
+                G_eff /= p.alpha_epspor[i];
+# endif
             if (G_eff > 0.0)
                 p.ep[i] += (1.0 - mises_f) * sqrt(3.0 * J2) / (3.0 * G_eff);
         }

@@ -253,6 +253,9 @@ struct Particle {
     double *dalpha_epspordt; ///< time derivative of the distension
     double *epsilon_v; ///<  volume change (trace of strain rate tensor)
     double *depsilon_vdt; ///< time derivative of volume change
+# if EPSALPHA_ELASTIC_RELOADING
+    double *epsilon_v_hist; ///< minimum of epsilon_v over the accepted states, history of the compaction (p_rhs only)
+# endif
 #endif
 
 #if GHOST_BOUNDARIES
