@@ -16,20 +16,43 @@ If U_2 >= U_1 the compaction shock overruns the precursor (single shock 0 -> 2).
 steady shock only if its Hugoniot lies below the Rayleigh line between P_1 and P_2; this is checked (otherwise the
 wave is a ramp and there is no such simple solution).
 
-Usage: analytic.py [--up 40]   prints the states and wave speeds (velocities in the frame of the material at rest).
+Materials (--material): dart, the matrix of the DART runs (material_seg1.cfg, segment A); pumice, the porous pumice of
+Jutzi et al. (2009), Tables 1 and 2: crush curve fitted to the measurement of Nakamura and Hiraoka, Tillotson
+parameters of basalt with the matrix density of pumice.
+
+Usage: analytic.py [--material dart] [--up 40]   prints the states and wave speeds (frame of the material at rest)
+       analytic.py --material pumice --hugoniot 50 100 200   prints P_2 and U_2 for these piston velocities
 """
 import argparse
 import math
 
-# matrix (DART runs, Raducan et al. 2026, Table A.1), Tillotson
-MATRIX = dict(rho_0=3200.0, A=35.9e9, B=35.9e9, E_0=4.87e8, E_iv=4.72e6, E_cv=1.82e7, a=0.5, b=1.5, alpha=5.0,
-              beta=5.0)
-# crush curve style 1 with p_t = p_s and alpha_t = 1, i.e. the quadratic curve from p_e to p_s
-CRUSH = dict(style=1, p_e=1e6, p_t=2e7, p_s=2e7, alpha_0=1.818182, alpha_e=1.818182, alpha_t=1.0, n1=2.0, n2=2.0)
+MATERIALS = {
+    # matrix of the DART runs (Raducan et al. 2026, Table A.1), Tillotson; crush curve style 1 with p_t = p_s and
+    # alpha_t = 1, i.e. the quadratic curve from p_e to p_s
+    "dart": (dict(rho_0=3200.0, A=35.9e9, B=35.9e9, E_0=4.87e8, E_iv=4.72e6, E_cv=1.82e7, a=0.5, b=1.5, alpha=5.0,
+                  beta=5.0),
+             dict(style=1, p_e=1e6, p_t=2e7, p_s=2e7, alpha_0=1.818182, alpha_e=1.818182, alpha_t=1.0, n1=2.0,
+                  n2=2.0)),
+    # pumice, Jutzi et al. (2009), Table 2 (Tillotson, basalt parameters with the matrix density of pumice) and
+    # Table 1 (crush curve, Eq. 4 = Jutzi et al. 2008, Eq. 21 = style 1; the 2008 paper has p_t = 6.8e9 dyn/cm^2 > p_s,
+    # a typo)
+    "pumice": (dict(rho_0=2327.0, A=2.67e10, B=2.67e10, E_0=4.87e8, E_iv=4.72e6, E_cv=1.82e7, a=0.5, b=1.5,
+                    alpha=5.0, beta=5.0),
+               dict(style=1, p_e=1e6, p_t=6.8e7, p_s=2.13e8, alpha_0=4.64, alpha_e=4.64, alpha_t=1.90, n1=12.0,
+                    n2=3.0)),
+}
+MATRIX, CRUSH = MATERIALS["dart"]
 
 
-def tillotson(rho, e, m=MATRIX):
+def set_material(name):
+    """select the material for all functions of this module"""
+    global MATRIX, CRUSH
+    MATRIX, CRUSH = MATERIALS[name]
+
+
+def tillotson(rho, e, m=None):
     """Pressure of the matrix as tillotson_eos() in src/pressure.cu (rho_limit = 0, no ideal gas)."""
+    m = m or MATRIX
     eta = rho / m["rho_0"]
     mu = eta - 1.0
     x = e / (m["E_0"] * eta * eta)
@@ -45,8 +68,9 @@ def tillotson(rho, e, m=MATRIX):
     return (1.0 - w) * p_c + w * p_e
 
 
-def crushcurve_alpha(p, c=CRUSH):
+def crushcurve_alpha(p, c=None):
     """alpha_cc(P) as crushcurve_alpha() in src/pressure.cu, styles 0 and 1."""
+    c = c or CRUSH
     if p <= c["p_e"]:
         return c["alpha_0"]
     if p >= c["p_s"]:
@@ -103,8 +127,9 @@ def hugoniot(a, p, alpha):
     return b, U
 
 
-def solve(up, c=CRUSH):
+def solve(up, c=None):
     """States 0, 1, 2 and wave speeds U_1 (precursor, None if absent), U_2 for the piston velocity up."""
+    c = c or CRUSH
     s0 = State(MATRIX["rho_0"] / c["alpha_0"], 0.0, 0.0, 0.0, c["alpha_0"])
     s1, U1 = hugoniot(s0, c["p_e"], c["alpha_0"])
     if up <= s1.u:
@@ -161,10 +186,21 @@ def profile(sol, up, x, t):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--material", default="dart", choices=sorted(MATERIALS))
     ap.add_argument("--up", type=float, default=40.0, help="piston velocity [m/s]")
+    ap.add_argument("--hugoniot", type=float, nargs="+", help="piston velocities for a table of P_2 and U_2")
     a = ap.parse_args()
+    set_material(a.material)
+    if a.hugoniot:
+        print("# %s: u_p [m/s], P_2 [Pa], U_2 [m/s], alpha_2, rho_2 [kg/m^3], e_2 [J/kg], waves" % a.material)
+        for up in a.hugoniot:
+            sol = solve(up)
+            s2 = sol["s2"]
+            print("%10.6g %14.8g %12.8g %10.6g %12.8g %12.8g %d" % (up, s2.p, sol["U2"], s2.alpha, s2.rho, s2.e,
+                                                                    2 if sol["two_waves"] else 1))
+        return
     sol = solve(a.up)
-    print("piston velocity %g m/s, frame of the material at rest" % a.up)
+    print("%s, piston velocity %g m/s, frame of the material at rest" % (a.material, a.up))
     print("state 0:", sol["s0"])
     if sol["s1"] is not None:
         print("state 1:", sol["s1"])

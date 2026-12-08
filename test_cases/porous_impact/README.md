@@ -80,8 +80,10 @@ compressive phase. With the return mapping (rm) they agree within 3 % in the com
 rk2_adaptive gives nearly the same compacted and ejected mass with and without it. Use `PALPHA_RETURN_MAPPING 1` with
 kdk. The fast variant behaves like prod; the switch at 10 ms conserves the energy (prod and fast have the same E_kin +
 E_inn at 20 ms, all removals happen before the switch). The energy change contains the energy of the removed particles,
-which is not logged; the different change of rk2_adaptive and kdk with the return mapping (-18 % and -6 % at almost the
-same removed mass) is not understood yet.
+which is not logged. With the return mapping, kdk conserves the energy to 2e-8 until 5 ms, when it has removed no
+particle, while rk2_adaptive has removed 12 projectile particles (7.15 kg each) moving upwards with a mean vertical
+velocity of 3.6 km/s (early jetting), which can account for the -14 % of rk2_adaptive at that time; why rk2_adaptive
+ejects them and kdk not, is open.
 
 ## Notes
 

@@ -129,7 +129,18 @@ unloading, `internal_forces.cu`), so every compressive phase of a noisy flow com
 `test_cases/porous_impact` (`PALPHA_ELASTIC_RELOADING 0`) kdk gives 1.7 times the compacted and 2.3 times the ejected
 mass of rk2_adaptive, while with `PALPHA_RETURN_MAPPING 1` both agree within 3 % (compacted) and 10 % (ejected mass).
 Use the return mapping with kdk; kdk prints a warning otherwise. `test_cases/porous_shock` compares the variants with
-the analytical solution of a 1D compaction shock.
+the analytical solution of a 1D compaction shock, `test_cases/porous_crush` with the quasi-static compression of
+pumice from which its crush curve was fitted (Jutzi et al. 2008, Sect. 5.2).
+
+The explicit integration has a second weakness: if the pressure jumps in one step beyond p_s, where the crush curve is
+flat (dα/dP = 0), α freezes. At the first contact of a collision the pressure rises elastically to about ρ c u, far
+above p_s for a highly porous material. In `test_cases/porous_shock`, kdk without the return mapping therefore did not
+compact at all at u_p = 100 m/s (with `PALPHA_ELASTIC_RELOADING 1`) or left the material next to the contact uncompacted
+(without it); rk2_adaptive with -Q 1e-3 left particles up to 0.3 above the crush curve, with -Q 1e-4 its error control
+mostly avoided it. The return mapping is not affected. In `test_cases/porous_impact`, rk2_adaptive with the return
+mapping gives the same results for -Q 1e-3, 1e-4 and 1e-5 (except for 6 % in the small damage of the boulders), without
+it the ejecta mass above 100 m/s changes by 13 %. The return mapping is therefore recommended for new simulations with
+either integrator; the explicit integration is kept for comparison with earlier work.
 
 **Return mapping (`PALPHA_RETURN_MAPPING 1`, cms_devel).** α is not integrated. For each evaluated state, α is
 determined from ρ and e: if the state with the distention α_hist of the last accepted step lies beyond the crush curve,
