@@ -20,7 +20,7 @@ The runs of mode cycle (run.sh MODE=cycle) are compared at all outputs with the 
 eps_s(t) = ln(l/l_0) from the piston protocol (protocol.py) and alpha = alpha_cc(min_t' eps_s(t')) (a uniformly
 compressed sample, the pistons move slowly compared to the wave speeds):
 - largest |alpha_mean - alpha_cc(eps_min)| in units of alpha_0 - 1 (the mean of the sample particles),
-- largest |eps_mean - eps_s|,
+- largest |mean eps_v - eps_s| (eps_v must be ln(rho_0/rho), also during unloading),
 - over all particles and outputs: alpha must never increase, and alpha must not drop below alpha_cc(eps_min) in the
   segments in which the strain stays above its earlier minimum (reloading is elastic): the largest
   alpha_cc(eps_min) - alpha_mean of these outputs (a ratchet of alpha under reloading, as in EPSALPHA_ELASTIC_RELOADING 0).
@@ -175,25 +175,41 @@ def analyse_shock(d, s):
 
 
 def analyse_cycle(d, s):
+    """The pistons are particles of the same porous material and are compacted themselves where they touch the
+    sample, so the strain of the sample is not ln(l/l_0) of the piston protocol (it lags behind, the piston particles
+    take up part of the volume change). The reference is therefore the measured strain of the sample: the mean of
+    ln(rho_0/rho) of the interior particles (|x| < 0.8 of the inner piston edge), which are uniformly strained."""
     files = outputs(d)
     snaps = [load(fn) for fn in files]
     sample = snaps[0]["material_type"] == 0
     a0 = an.EPS["alpha_0"]
+    rho0 = an.rho_initial()
     t = np.array([sn["t"] for sn in snaps])
     eps_s = np.array([pr.strain(tt, s["v"], s["l0"]) for tt in t])
-    eps_min = np.minimum.accumulate(eps_s)
+    eps_meas, alpha_mean, eps_mean, p_mean, spread = [], [], [], [], []
+    for sn in snaps:
+        edge = np.min(np.abs(sn["x"][sn["material_type"] == 1]))
+        inner = sample & (np.abs(sn["x"]) < 0.8 * edge)
+        lnr = np.log(rho0 / sn["rho"][inner])
+        eps_meas.append(np.mean(lnr))
+        spread.append(np.max(lnr) - np.min(lnr))
+        alpha_mean.append(np.mean(sn["alpha_epspor"][inner]))
+        eps_mean.append(np.mean(sn["epsilon_v"][inner]))
+        p_mean.append(np.mean(sn["p"][inner]))
+    eps_meas, alpha_mean, eps_mean, p_mean = map(np.array, (eps_meas, alpha_mean, eps_mean, p_mean))
+    eps_min = np.minimum.accumulate(eps_meas)
     alpha_ana = alpha_curve(eps_min)
-    alpha_mean = np.array([np.mean(sn["alpha_epspor"][sample]) for sn in snaps])
-    eps_mean = np.array([np.mean(sn["epsilon_v"][sample]) for sn in snaps])
-    p_mean = np.array([np.mean(sn["p"][sample]) for sn in snaps])
     res = {"mode": "cycle", "file": os.path.basename(files[-1]), "t": t[-1], "n outputs": len(snaps)}
     res["cycle alpha"] = float(np.max(np.abs(alpha_mean - alpha_ana)) / (a0 - 1.0))
-    res["cycle eps"] = float(np.max(np.abs(eps_mean - eps_s)))
+    res["cycle eps"] = float(np.max(np.abs(eps_mean - eps_meas)))
     res["above compaction curve"], res["alpha increase"] = history_checks(snaps, sample)
     # outputs with the strain above its earlier minimum by more than 0.002: reloading must be elastic
-    elastic = (eps_s - eps_min) > 2e-3
+    elastic = (eps_meas - eps_min) > 2e-3
     res["cycle ratchet"] = float(np.max((alpha_ana - alpha_mean)[elastic], initial=0.0) / (a0 - 1.0))
-    return res, dict(snaps=snaps, t=t, eps_s=eps_s, eps_mean=eps_mean, alpha_mean=alpha_mean, alpha_ana=alpha_ana,
+    res["n elastic outputs"] = int(elastic.sum())
+    res["strain spread interior"] = float(np.max(spread))
+    res["final strain: sample / protocol"] = (eps_meas[-1], eps_s[-1])
+    return res, dict(snaps=snaps, t=t, eps_s=eps_meas, eps_mean=eps_mean, alpha_mean=alpha_mean, alpha_ana=alpha_ana,
                      p_mean=p_mean)
 
 
@@ -232,6 +248,11 @@ def report(name, res):
         for k in ("below curve > 1e-3 (fraction)", "front width (AV)", "asymmetry", "wall: min rho / rho_2",
                   "wall: max e / e_2"):
             print("  %-26s %14.7g   (information)" % (k, res[k]))
+    if res["mode"] == "cycle":
+        print("  %-26s %14d   (information)" % ("n elastic outputs", res["n elastic outputs"]))
+        print("  %-26s %14.7g   (information)" % ("strain spread interior", res["strain spread interior"]))
+        num, ana = res["final strain: sample / protocol"]
+        print("  %-26s %14.7g   protocol   %14.7g   (information)" % ("final strain of sample", num, ana))
     print("  %s" % ("all checks passed" if fail == 0 else "%d check(s) FAILED" % fail))
     return fail
 
@@ -279,9 +300,9 @@ def plot(fname, runs):
         ax[1].plot(e, alpha_curve(e), "k--", lw=1, label="alpha_cc(eps)")
         ax[0].set_xlabel("t [ms]")
         ax[0].set_ylabel("mean alpha of the sample")
-        ax[1].set_xlabel("eps_s of the protocol")
+        ax[1].set_xlabel("measured strain of the sample")
         ax[1].set_ylabel("mean alpha of the sample")
-        ax[2].set_xlabel("eps_s of the protocol")
+        ax[2].set_xlabel("measured strain of the sample")
         ax[2].set_ylabel("mean P of the sample [Pa]")
         ax[0].legend(fontsize=8)
         fig.suptitle("eps-alpha loading cycle (protocol.py)")

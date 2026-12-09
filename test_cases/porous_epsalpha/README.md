@@ -1,9 +1,12 @@
 # porous_epsalpha: test of the eps-alpha porosity model (EPSALPHA_POROSITY, EOS type 11)
 
-**Status: written, compile-checked, NOT run.** The environment in which this was written had no GPU. The four
-executables were only compiled (nvcc 12.0, `-arch=sm_61`), the Python scripts were only tested on synthetic output
-built from the analytical solution. All tolerances in `compare.py` (dict `TOL`) are preliminary guesses and have to
-be checked against the first real runs; the statement "new passes, old fails" below is a prediction, not a result.
+**Status (2026-12-09):** first runs by CMS, mid case (u_p = 300 m/s) with kdk and rk2_adaptive, and the cycle,
+each with the new and the old variant. Shock: both variants pass the plateau and front checks (P_2 within ~1 %,
+alpha_2 within 0.3 % of alpha_0 - 1, front speed within 1 %); the old variant with kdk has alpha up to 0.036 above
+alpha_cc(min eps_v) at the contact in the first output (integrated alpha). Cycle: the new variant passes (alpha follows
+alpha_cc(min eps), flat during unloading/reloading); the old one ratchets alpha down to 1.02 after the second
+reload and the sample loses contact with the pistons. The tolerances are still the first guesses; weak and strong are
+not yet run.
 
 The test checks the compaction history of the model (`EPSALPHA_ELASTIC_RELOADING 1`, include/epsalpha.h):
 alpha = alpha_cc(min eps_v) is evaluated from the state, pores do not heal, reloading is elastic, and the sound speed
@@ -46,7 +49,9 @@ all environment variables and `compare.py`/`analytic.py`/`protocol.py` for detai
 
 - 1D, HYDRO only. The SOLID part (STRESS_EPSALPHA_POROSITY, deviatoric stress S/alpha) is compile-checked but not
   tested here.
-- Cycle test: the sample is only approximately uniformly strained (finite sound-crossing time); this is the reason
-  for the loose tolerances on `cycle alpha` and `cycle eps`.
+- Cycle test: the piston particles are of the same porous material and are compacted at the contact, so the
+  sample reaches only eps = -0.358 instead of the -0.40 of the protocol. compare.py therefore uses the measured strain
+  of the sample interior (uniform to 5e-4) as reference, not ln(l/l_0). The reference minimum is taken from the
+  outputs, so it misses the turning points between them (residual ~0.004 in units of alpha_0 - 1 with 100 outputs).
 - Shock test: the compaction front is smeared over a few smoothing lengths by the artificial viscosity, so the
   plateau window of compare.py is 0.2-0.6 of the front position.
