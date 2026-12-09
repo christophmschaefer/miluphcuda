@@ -52,3 +52,23 @@ curve up to alpha of about 3 (5 MPa); then the pressure stopped rising (at alpha
 0.2 m/s) and even decreased: at the end, 70 of the 200 sample particles had passed through the pistons (the gradient
 of the cubic spline vanishes at small distances, and the uncompressed piston particles with P = 0 were 4 times
 farther apart than the compressed sample particles). Hence the dense pistons of the non-porous matrix.
+
+## Results with the dense pistons (patch 0039, cpt-endor)
+
+| variant          | alpha_m - alpha_cc, 1 / 0.2 m/s | above crush curve | below at end | remark               |
+|------------------|---------------------------------|-------------------|--------------|----------------------|
+| rm, kdk          | +0.71 % / +0.69 %               | 3e-13             | 1e-13        | all checks passed    |
+| rm, rk2_adaptive | +0.71 % / +0.69 %               | 3e-13             | 2e-13        | all checks passed    |
+| reload, kdk      | +0.84 % / +0.78 %               | 0.34 / 0.41       | 0            |                      |
+| reload, rk2      | +2.2 % / +1.9 %                 | 0.60 / 0.46       | 0            |                      |
+| jutzi, kdk       | -0.68 % / -0.75 %               | 0.39 / 0.41       | 0.08 / 0.11  | slight ratcheting    |
+| jutzi, rk2       | -70 % / -66 %                   | 0.67 / 0.48       | 0.84 / 1.0   | no pressure build-up |
+
+(Deviations in units of alpha_0 - 1.) The return mapping reproduces the input crush curve, as the rate form did in
+Jutzi et al. (2008) with their integrator. The rate form without the reloading check (jutzi) ratchets with
+rk2_adaptive: alpha decreases in steps while P_m drops again and again, and the sample ends at P_m = 3 MPa (1 m/s) and
+47 MPa (0.2 m/s) instead of 90 MPa; with kdk it stays close to the curve. In test_cases/porous_impact it was the
+other way round (kdk over-compacted, rk2_adaptive was close to the return mapping), so the sensitivity of the rate form
+to the discretisation acts in either direction, depending on the problem. The relative standard deviation of alpha
+reaches 18 % for all variants (Jutzi et al.: about 1 %), probably a compaction front running through the sample even
+at 0.2 m/s.

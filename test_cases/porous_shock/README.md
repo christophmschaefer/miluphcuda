@@ -76,16 +76,17 @@ CASE=pumice200 ./run.sh                                           # run_pumice20
 ./compare.py --hugoniot --plot hugoniot.png [--data pumice_data.txt] run_pumice*_rm_kdk
 ```
 
-`compare.py` compares the last output of each run with the analytical solution: the mean P, alpha, rho, e and v of
-the compacted state between 0.2 and 0.6 times the front distance (away from the wall and the front), the speed of
-the compaction front (alpha halfway between alpha_0 and alpha_2) between half the run time and the end, the pressure
-and the (constant) distention of the precursor state, the largest distance of a particle above the crush curve,
-alpha - alpha_cc(P), and the total energy. It prints PASS or FAIL against the tolerances `TOL` (preliminary: 1 % for
-P_2, rho_2, v_2, and alpha_2 in units of alpha_0 - 1, 3 % for e_2, 2 % for the front speed, 5 % for P_1, 1e-3 above
-the crush curve and in the energy), and for information the position and the estimated width of the front, the
-asymmetry of the two slabs and the wall heating at the contact (the usual SPH start-up error of a shock at a wall,
-excluded from the comparison). With `--hugoniot`, it prints P_2 and the front speed of runs with different u_p
-against the analytical Hugoniot, and plots P(u_p) with measured points from `--data` (columns u_p [m/s], P [Pa]).
+`compare.py` compares the last output of each run with the analytical solution: the mean P, alpha, rho, e and v of the
+compacted state between 0.2 and 0.6 times the front distance (away from the wall and the front), the speed of the
+compaction front (alpha halfway between alpha_0 and alpha_2) between half the run time and the end, the pressure and the
+(constant) distention of the precursor state, the largest distance of a particle above the crush curve, alpha -
+alpha_cc(P), and the total energy. It prints PASS or FAIL against the tolerances `TOL` (preliminary: 1 % for P_2, rho_2,
+v_2, and alpha_2 in units of alpha_0 - 1, 3 % for e_2, 2 % for the front speed, 5 % for P_1, 1e-4 for the change of
+alpha in the precursor, 1e-3 above the crush curve and in the energy; `TOL_SMEARED` for wide fronts), and for
+information the position and the estimated width of the front, the asymmetry of the two slabs and the wall heating at
+the contact (the usual SPH start-up error of a shock at a wall, excluded from the comparison). With `--hugoniot`, it
+prints P_2 and the front speed of runs with different u_p against the analytical Hugoniot, and plots P(u_p) with
+measured points from `--data` (columns u_p [m/s], P [Pa]).
 
 ## Results (cpt-endor)
 
@@ -119,8 +120,12 @@ with alpha_AV = 0.2 gives the same errors as dx = 0.25 mm with alpha_AV = 1: the
 viscosity. The front is about 0.2 m wide, three times the estimate, so the material behind it was compacted while the
 front was still forming (hence TOL_SMEARED). Full compaction with alpha_AV = 0.2 at dx = 1 mm passes all checks.
 
-Hugoniot of pumice with rm and kdk: P_2 -1.3 %, -0.6 %, -0.3 %, +0.3 %, +2.9 %, +4.0 % and front speed +1.9 %,
-+0.2 %, -0.1 %, +0.1 %, +1.6 %, +1.6 % at u_p = 50, 100, 200, 500, 1000, 2000 m/s; the larger errors at high u_p are
-not understood yet (resolution runs at 2000 m/s). jutzi with rk2_adaptive leaves particles 0.12 to 2.1 above the
-crush curve, and the runs at u_p = 500 and 1000 m/s aborted (`depth < MAXDEPTH` in the tree: particles on top of each
-other).
+Hugoniot of pumice with rm and kdk: P_2 -1.3 %, -0.6 %, -0.3 %, +0.3 %, +2.9 %, +4.0 % and front speed +1.9 %, +0.2 %,
+-0.1 %, +0.1 %, +1.6 %, +1.6 % at u_p = 50, 100, 200, 500, 1000, 2000 m/s; the larger errors at high u_p are not
+understood yet: at 2000 m/s they do not depend on the resolution (P_2 +4.0 %, +4.0 %, +4.1 %, front speed +1.7 %, +1.6
+%, +1.7 % at dx = 0.5, 0.25, 0.125 mm), while e_2 and v_2 agree to 1e-4 and rho_2 is 0.57 % too high. In this expanded
+Tillotson state (eta = 0.79) the thermal term and A mu nearly cancel, so 0.6 % in rho give about 4 % in P; but the front
+speed does not fit the Rankine-Hugoniot conditions with these states. The two slabs are strongly asymmetric (0.5 to
+0.7), which points to an interpenetration of the slabs at the contact (closing speed 4 km/s); a run against a rigid wall
+would exclude it. jutzi with rk2_adaptive leaves particles 0.12 to 2.1 above the crush curve, and the runs at u_p = 500
+and 1000 m/s aborted (`depth < MAXDEPTH` in the tree: particles on top of each other).

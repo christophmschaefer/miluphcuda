@@ -1,6 +1,6 @@
 #!/bin/bash
-# Crush-curve test (1D): one run in run_<MATERIAL>_v<V>_<VARIANT>_<INTEGRATOR>[_n<N>][_Q<Q>]/, NOUT outputs up to
-# alpha_m = 1.2.
+# Crush-curve test (1D): one run in run_<MATERIAL>_v<V>_<VARIANT>_<INTEGRATOR>[_n<N>][_Q<Q>][_nout<NOUT>]/, NOUT
+# outputs up to alpha_m = 1.2.
 # Environment:
 #   MATERIAL    pumice (default, Jutzi et al. 2009) or dart (matrix of the DART runs)
 #   V           piston velocity [m/s] (default 1)
@@ -9,7 +9,7 @@
 #   INTEGRATOR  kdk (default) or rk2_adaptive (with -Q ${Q:-1e-4})
 #   Q           accuracy of rk2_adaptive; if set, the run directory gets the suffix _Q<Q>
 #   N           particles in the sample length l_0 = 5 mm (default 100); if set, suffix _n<N>
-#   NOUT        number of outputs (default 50)
+#   NOUT        number of outputs (default 50); if set, suffix _nout<NOUT>
 #   GPU         device number (default 0)
 # Then: ./compare.py --plot crush.png run_*
 set -e
@@ -24,7 +24,7 @@ case $INTEGRATOR in
     rk2_adaptive) iopt="-I rk2_adaptive -Q ${Q:-1e-4}" ;;
     *) iopt="-I $INTEGRATOR" ;;
 esac
-d=run_${MATERIAL}_v${V}_${VARIANT}_$INTEGRATOR${N:+_n$N}${Q:+_Q$Q}
+d=run_${MATERIAL}_v${V}_${VARIANT}_$INTEGRATOR${N:+_n$N}${Q:+_Q$Q}${NOUT:+_nout$NOUT}
 rm -rf $d
 python3 initial_conditions.py --outdir $d --material $MATERIAL --v $V --n "${N:-100}"
 nout=${NOUT:-50}

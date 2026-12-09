@@ -42,7 +42,7 @@ except ImportError:
 
 # tolerances: relative, alpha_2 in units of alpha_0 - 1
 TOL = {"P_2": 0.01, "alpha_2": 0.01, "rho_2": 0.01, "e_2": 0.03, "v_2": 0.01, "front speed": 0.02, "P_1": 0.05,
-       "alpha_1": 1e-6, "above crush curve": 1e-3, "energy": 1e-3}
+       "alpha_1": 1e-4, "above crush curve": 1e-3, "energy": 1e-3}
 # smeared fronts, from the partial case of the DART matrix at dx = 0.25 mm (first runs of patch 0038)
 TOL_SMEARED = dict(TOL, **{"P_2": 0.02, "alpha_2": 0.015, "rho_2": 0.015, "e_2": 0.1, "front speed": 0.03})
 

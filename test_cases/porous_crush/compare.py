@@ -14,7 +14,11 @@ Checks, for the outputs with P_m > 2 p_e (in units of alpha_0 - 1):
 - that the run reached its end time;
 - for information: the largest distance below the crush curve at the end, alpha_cc(P) - alpha (over-compaction, e.g.
   by ratcheting of an integrated alpha in a noisy flow, but also unloading of a particle below its largest pressure)
-  and the largest relative standard deviation of alpha in the sample (Jutzi et al.: about 1 %).
+  and the largest relative standard deviation of alpha in the sample (Jutzi et al.: about 1 %);
+- for information: the total variation of P_m over the outputs relative to its net change (1 for a monotonic rise,
+  larger for oscillations of the pressure, which an integrated alpha can rectify into compaction; resolved only with
+  outputs shorter than the acoustic period of the sample, 2 l_0 / c = 3 microseconds for pumice, e.g. NOUT=4000).
+--timeseries plots P_m(t) and alpha_m(t) - alpha_cc(P_m(t)) of all runs.
 PASS/FAIL against the tolerances TOL (preliminary); the exit code is the number of runs that fail.
 """
 import argparse
@@ -92,6 +96,7 @@ def analyse(d):
     acc = np.array([an.crushcurve_alpha(pi) for pi in final[0]])
     res["below crush curve at end"] = float(np.max(acc - final[1])) / (a0 - 1.0)
     res["max std(alpha) / alpha"] = float(np.max(rows[:, 4]))
+    res["P_m variation / change"] = float(np.sum(np.abs(np.diff(rows[:, 1]))) / abs(rows[-1, 1] - rows[0, 1]))
     return res, rows, final
 
 
@@ -105,7 +110,7 @@ def report(name, res):
         ok = abs(res[k]) <= TOL[k]
         fail += not ok
         print("  %-24s %+12.4e   tolerance %10.3g   %s" % (k, res[k], TOL[k], "PASS" if ok else "FAIL"))
-    for k in ("below crush curve at end", "max std(alpha) / alpha"):
+    for k in ("below crush curve at end", "max std(alpha) / alpha", "P_m variation / change"):
         print("  %-24s %12.4e   (information)" % (k, res[k]))
     print("  %s" % ("all checks passed" if fail == 0 else "%d check(s) FAILED" % fail))
     return fail
@@ -139,10 +144,36 @@ def plot(fname, runs):
     print("plot: %s" % fname)
 
 
+def timeseries(fname, runs):
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError:
+        print("no matplotlib, no plot")
+        return
+    an.set_material(runs[0][1][0]["material"])
+    a0 = an.CRUSH["alpha_0"]
+    fig, ax = plt.subplots(2, 1, figsize=(9, 7), sharex=True)
+    for name, (res, rows, final) in runs:
+        ax[0].plot(rows[:, 0] * 1e3, rows[:, 1], "-", lw=0.8, label=name)
+        dev = (rows[:, 2] - np.array([an.crushcurve_alpha(pm) for pm in rows[:, 1]])) / (a0 - 1.0)
+        ax[1].plot(rows[:, 0] * 1e3, dev, "-", lw=0.8, label=name)
+    ax[0].set_yscale("log")
+    ax[0].set_ylabel("P_m [Pa]")
+    ax[1].set_ylabel("(alpha_m - alpha_cc(P_m)) / (alpha_0 - 1)")
+    ax[1].set_xlabel("t [ms]")
+    ax[0].legend(fontsize=7)
+    fig.tight_layout()
+    fig.savefig(fname, dpi=120)
+    print("plot: %s" % fname)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("runs", nargs="+")
     ap.add_argument("--plot", help="plot alpha(P) of all runs and the crush curve to this file")
+    ap.add_argument("--timeseries", help="plot P_m(t) and the deviation of alpha_m from the crush curve to this file")
     a = ap.parse_args()
     fails, runs = 0, []
     for d in a.runs:
@@ -158,6 +189,8 @@ def main():
         runs.append((name, out))
     if a.plot and runs:
         plot(a.plot, runs)
+    if a.timeseries and runs:
+        timeseries(a.timeseries, runs)
     sys.exit(fails)
 
 
