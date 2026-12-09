@@ -10,6 +10,8 @@ Checks, for the outputs with P_m > 2 p_e (in units of alpha_0 - 1):
 - largest deviation of alpha_m and of alpha_mean from the crush curve alpha_cc(P_m);
 - over all sample particles and outputs, the largest distance above the crush curve, alpha - alpha_cc(P) (must not
   be positive);
+- the largest number of sample particles beyond the face of a piston, |x| > l (must be 0);
+- that the run reached its end time;
 - for information: the largest distance below the crush curve at the end, alpha_cc(P) - alpha (over-compaction, e.g.
   by ratcheting of an integrated alpha in a noisy flow, but also unloading of a particle below its largest pressure)
   and the largest relative standard deviation of alpha in the sample (Jutzi et al.: about 1 %).
@@ -30,7 +32,7 @@ try:
 except ImportError:
     sys.exit("compare.py needs h5py")
 
-TOL = {"alpha_m": 0.03, "alpha_mean": 0.03, "above crush curve": 1e-3}
+TOL = {"alpha_m": 0.03, "alpha_mean": 0.03, "above crush curve": 1e-3, "sample beyond piston": 0}
 
 
 def setup(d):
@@ -55,6 +57,7 @@ def analyse(d):
         raise RuntimeError("no output in %s" % d)
     rows = []
     above = 0.0
+    beyond = 0
     final = None
     for fn in files:
         with h5py.File(fn, "r") as h:
@@ -62,7 +65,9 @@ def analyse(d):
             mt = np.ravel(h["material_type"][...])
             p = np.ravel(h["p"][...])[mt == 0]
             al = np.ravel(h["alpha_jutzi"][...])[mt == 0]
+            x = np.ravel(h["x"][...])[mt == 0]
         l = s["l0"] - s["v"] * t
+        beyond = max(beyond, int(np.sum(np.abs(x) > l)))
         pm = np.mean(p)
         am = a0 * l / s["l0"]
         amean = np.mean(al)
@@ -72,6 +77,8 @@ def analyse(d):
             above = max(above, float(np.max(al - acc)))
         final = (p, al)
     rows = np.array(rows)
+    if rows[-1, 0] < 0.99 * s["t_end"]:
+        raise RuntimeError("run incomplete, last output at t = %g s of t_end = %g s" % (rows[-1, 0], s["t_end"]))
     plastic = rows[:, 1] > 2.0 * c["p_e"]
     res = {"material": s["material"], "v": s["v"], "t": rows[-1, 0], "P_m end": rows[-1, 1],
            "alpha_m end": rows[-1, 2], "n plastic": int(plastic.sum())}
@@ -81,6 +88,7 @@ def analyse(d):
             dev = (rows[plastic, col] - acc) / (a0 - 1.0)
             res[k] = float(dev[np.argmax(np.abs(dev))])
     res["above crush curve"] = above / (a0 - 1.0)
+    res["sample beyond piston"] = beyond
     acc = np.array([an.crushcurve_alpha(pi) for pi in final[0]])
     res["below crush curve at end"] = float(np.max(acc - final[1])) / (a0 - 1.0)
     res["max std(alpha) / alpha"] = float(np.max(rows[:, 4]))
@@ -91,7 +99,7 @@ def report(name, res):
     fail = 0
     print("%s, %s, piston %g m/s, t = %.5g s, P_m = %.4g Pa, alpha_m = %.4g at the end, %d outputs with P_m > 2 p_e"
           % (name, res["material"], res["v"], res["t"], res["P_m end"], res["alpha_m end"], res["n plastic"]))
-    for k in ("alpha_m", "alpha_mean", "above crush curve"):
+    for k in ("alpha_m", "alpha_mean", "above crush curve", "sample beyond piston"):
         if k not in res:
             continue
         ok = abs(res[k]) <= TOL[k]

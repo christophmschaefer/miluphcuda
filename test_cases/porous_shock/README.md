@@ -87,8 +87,9 @@ asymmetry of the two slabs and the wall heating at the contact (the usual SPH st
 excluded from the comparison). With `--hugoniot`, it prints P_2 and the front speed of runs with different u_p
 against the analytical Hugoniot, and plots P(u_p) with measured points from `--data` (columns u_p [m/s], P [Pa]).
 
-## Results of the first runs (dx = 1 mm, front at 0.1 m, cpt-endor)
+## Results (cpt-endor)
 
+First runs (patch 0037, dx = 1 mm, front at 0.1 m):
 - Return mapping: kdk and rk2_adaptive agree to about 1e-4; full compaction passes all state checks but P_2 (-2.6 %),
   the front is within 1 %; no particle above the crush curve; partial compaction limited by the smearing (above).
 - alpha integrated (reload, jutzi): at the first contact, the pressure jumps elastically to about rho c u_p, far
@@ -96,3 +97,30 @@ against the analytical Hugoniot, and plots P(u_p) with measured points from `--d
   all (the slabs stop elastically at 280 MPa), jutzi with kdk leaves the first 3 cm at the contact uncompacted, and
   rk2_adaptive with -Q 1e-3 shows particles up to 0.32 above the crush curve. rk2_adaptive with -Q 1e-4 mostly
   avoids it because its error control keeps the first steps small.
+
+Patch 0038 (dx = 0.25 mm, front at 0.25 m):
+
+| run                      | P_2      | alpha_2  | e_2      | front speed | above crush curve | remark                |
+|--------------------------|----------|----------|----------|-------------|-------------------|-----------------------|
+| full, rm, kdk and rk2    | -0.33 %  | 0        | -0.02 %  | -0.46 %     | 1e-12             | all checks passed     |
+| full, jutzi, kdk         | -0.32 %  | 0        | -0.01 %  | -0.46 %     | 0.82              | frozen at the contact |
+| full, jutzi, rk2         | -0.32 %  | 7e-6     | -0.01 %  | -0.46 %     | 0.04              |                       |
+| full, reload, rk2        | +7.2 %   | +0.066   | -0.42 %  | +12.4 %     | 0.11              | 40 min                |
+| full, reload, kdk        | +595 %   | +0.88    | -3.9 %   | -100 %      | 0.82              | no compaction         |
+| partial, rm, kdk and rk2 | -1.38 %  | +0.0077  | +8.2 %   | +1.98 %     | 1e-12             | smeared front         |
+| partial, reload, kdk     | +0.45 %  | +0.030   | +9.2 %   | +5.3 %      | 0.79              |                       |
+| pumice200, rm, kdk       | -0.34 %  | +0.0003  | -0.08 %  | -0.07 %     | 1e-12             | all checks passed     |
+| pumice200, jutzi, rk2    | -0.34 %  | +0.0003  | -0.08 %  | -0.07 %     | 0.17              |                       |
+
+(alpha_2 in units of alpha_0 - 1.) For the partial case, reload and jutzi with rk2_adaptive agree with the return
+mapping to 1e-6 in the plateau. Control runs of the partial case with rm and kdk: the errors of P_2 decrease with the
+resolution (-6.4 %, -2.5 %, -1.4 % at dx = 1, 0.5, 0.25 mm, order about 1.8, extrapolated about -1 %), and dx = 1 mm
+with alpha_AV = 0.2 gives the same errors as dx = 0.25 mm with alpha_AV = 1: the smearing comes from the artificial
+viscosity. The front is about 0.2 m wide, three times the estimate, so the material behind it was compacted while the
+front was still forming (hence TOL_SMEARED). Full compaction with alpha_AV = 0.2 at dx = 1 mm passes all checks.
+
+Hugoniot of pumice with rm and kdk: P_2 -1.3 %, -0.6 %, -0.3 %, +0.3 %, +2.9 %, +4.0 % and front speed +1.9 %,
++0.2 %, -0.1 %, +0.1 %, +1.6 %, +1.6 % at u_p = 50, 100, 200, 500, 1000, 2000 m/s; the larger errors at high u_p are
+not understood yet (resolution runs at 2000 m/s). jutzi with rk2_adaptive leaves particles 0.12 to 2.1 above the
+crush curve, and the runs at u_p = 500 and 1000 m/s aborted (`depth < MAXDEPTH` in the tree: particles on top of each
+other).

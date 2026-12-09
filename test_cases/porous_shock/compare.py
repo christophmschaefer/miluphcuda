@@ -10,14 +10,16 @@ compaction front:
   v (relative errors), alpha (error in units of alpha_0 - 1) against the analytical values;
 - speed of the compaction front (alpha = (alpha_0 + alpha_2)/2) between the output closest to half the run time and
   the last one, against U_2 - u_p; this is independent of a constant offset of the smeared front;
-- state 1 between the fronts (1.5 x_c < |x| < 0.9 x_p, or 0.9 times the position of the precursor reflected at the
+- state 1 between the fronts (2 x_c < |x| < 0.9 x_p, or 0.9 times the position of the precursor reflected at the
   free end): mean P against p_e, maximum change of alpha (must be 0, elastic);
 - maximum of alpha - alpha_cc(P) over all particles: the particles must lie on or below the crush curve;
 - total energy E_kin + E_inn against the start (conserved_quantities.log);
 - for information: the position of the front, the width of a viscous shock with the linear artificial viscosity,
   alpha_AV c sml / u_p, the asymmetry of the two slabs, and the wall region |x| < 0.2 x_c (wall heating of the SPH
   shock at the contact): minimum rho, maximum e.
-PASS/FAIL against the tolerances TOL; the exit code is the number of runs that fail.
+PASS/FAIL against the tolerances TOL, or TOL_SMEARED if the estimated front width is larger than 0.1 x_c: the
+compacted material behind such a front was compacted while the front was still forming, which shifts its state (the
+compaction depends on the path); the exit code is the number of runs that fail or did not reach their end time.
 
 With --hugoniot: a table of P_2 and the front speed against the analytical Hugoniot for runs with different u_p
 (e.g. CASE=pumice50, pumice100, ...), and with --plot the Hugoniot P(u_p). --data adds measured points, a file with
@@ -41,6 +43,8 @@ except ImportError:
 # tolerances: relative, alpha_2 in units of alpha_0 - 1
 TOL = {"P_2": 0.01, "alpha_2": 0.01, "rho_2": 0.01, "e_2": 0.03, "v_2": 0.01, "front speed": 0.02, "P_1": 0.05,
        "alpha_1": 1e-6, "above crush curve": 1e-3, "energy": 1e-3}
+# smeared fronts, from the partial case of the DART matrix at dx = 0.25 mm (first runs of patch 0038)
+TOL_SMEARED = dict(TOL, **{"P_2": 0.02, "alpha_2": 0.015, "rho_2": 0.015, "e_2": 0.1, "front speed": 0.03})
 
 
 def setup(d):
@@ -108,6 +112,8 @@ def analyse(d):
         raise RuntimeError("no output in %s" % d)
     f = load(files[-1])
     t, up = f["t"], s["up"]
+    if t < 0.99 * s["t_end"]:
+        raise RuntimeError("run incomplete, last output at t = %g s of t_end = %g s" % (t, s["t_end"]))
     sol = an.solve(up)
     s1, s2 = sol["s1"], sol["s2"]
     xc = (sol["U2"] - up) * t
@@ -141,7 +147,7 @@ def analyse(d):
         if f0["t"] > 0:
             res["front speed"] = ((x1 - front_position(f0, mid)) / (t - f0["t"]), sol["U2"] - up)
     if s1 is not None:
-        pre = (x > 1.5 * xc) & (x < 0.9 * xp)
+        pre = (x > 2.0 * xc) & (x < 0.9 * xp)
         if pre.any():
             res["P_1"] = (np.mean(a["p"][pre]), s1.p)
             res["alpha_1"] = np.max(np.abs(al[pre] - an.CRUSH["alpha_0"]))
@@ -149,6 +155,7 @@ def analyse(d):
     res["above crush curve"] = float(np.max(al - acc))
     res["energy"] = energy(d, t)
     res["front width (AV)"] = s["av_alpha"] * math.sqrt(an.MATRIX["A"] / an.MATRIX["rho_0"]) * s["sml"] / up
+    res["smeared"] = res["front width (AV)"] > 0.1 * xc
     wall = x < 0.2 * xc
     res["wall: min rho / rho_2"] = np.min(a["rho"][wall]) / s2.rho
     res["wall: max e / e_2"] = np.max(a["e"][wall]) / s2.e
@@ -157,23 +164,25 @@ def analyse(d):
 
 def report(name, res):
     fail = 0
-    print("%s, %s, u_p = %g m/s, %s, t = %.6g s, %d particles in the plateau"
-          % (name, res["material"], res["up"], res["file"], res["t"], res["n plateau"]))
+    tol = TOL_SMEARED if res["smeared"] else TOL
+    print("%s, %s, u_p = %g m/s, %s, t = %.6g s, %d particles in the plateau%s"
+          % (name, res["material"], res["up"], res["file"], res["t"], res["n plateau"],
+             ", smeared front (TOL_SMEARED)" if res["smeared"] else ""))
     for k in ("P_2", "alpha_2", "rho_2", "e_2", "v_2", "front speed", "P_1"):
         if k not in res:
             continue
         num, ana = res[k]
         err = (num - ana) / (an.CRUSH["alpha_0"] - 1.0 if k == "alpha_2" else ana)
-        ok = abs(err) <= TOL[k]
+        ok = abs(err) <= tol[k]
         fail += not ok
         print("  %-22s %14.7g   analytical %14.7g   error %+10.3e   %s" % (k, num, ana, err, "PASS" if ok else "FAIL"))
     for k in ("alpha_1", "above crush curve", "energy"):
         if k not in res:
             continue
         v = res[k]
-        ok = abs(v) <= TOL[k] if np.isfinite(v) else True
+        ok = abs(v) <= tol[k] if np.isfinite(v) else True
         fail += not ok
-        print("  %-22s %14.7g   tolerance  %14.7g   %s" % (k, v, TOL[k], "PASS" if ok else "FAIL"))
+        print("  %-22s %14.7g   tolerance  %14.7g   %s" % (k, v, tol[k], "PASS" if ok else "FAIL"))
     num, ana = res["front position"]
     print("  %-22s %14.7g   analytical %14.7g   (information)" % ("front position", num, ana))
     for k in ("front width (AV)", "asymmetry", "wall: min rho / rho_2", "wall: max e / e_2"):

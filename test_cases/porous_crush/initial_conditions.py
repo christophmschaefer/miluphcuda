@@ -6,10 +6,13 @@ pressure P_m and the distention alpha_m = alpha_0 l / l_0 from the actual length
 crush curve (Nakamura and Hiraoka), to which the crush curve of the model is fitted (Jutzi et al. 2009, Table 1).
 The simulation of this experiment with the fitted curve as input must reproduce it.
 
-Here: the sample [-l_0, l_0] of the porous material (material 0) between two pistons, layers of the same material
-with material ID 1, which move with constant velocity v towards x = 0 (boundary condition in the build of build.sh).
-By symmetry, x = 0 is the fixed bottom of a sample of length l_0. The run ends at alpha_m = --alpha-end.
-Materials from ../porous_shock/analytic.py (--material pumice or dart), cs_porous = matrix sound speed.
+Here: the sample [-l_0, l_0] of the porous material (material 0) between two pistons of material 1, which move with
+constant velocity v towards x = 0 (boundary condition in the build of build.sh). By symmetry, x = 0 is the fixed
+bottom of a sample of length l_0. The run ends at alpha_m = --alpha-end. Materials from ../porous_shock/analytic.py
+(--material pumice or dart), cs_porous = matrix sound speed. The pistons are the non-porous matrix (Tillotson,
+rho_s0) with the particle mass of the sample, so their particle spacing is dx / alpha_0, smaller than that of the
+sample at any time: with pistons of porous material at the initial spacing, sample particles passed through them once
+the sample was compressed by a factor of 2 (first runs of this test).
 
 Writes into --outdir: impact.0000 (x v m rho e material alpha_jutzi p), material.cfg, setup.txt.
 """
@@ -21,6 +24,29 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "porous_shock"))
 import analytic as an                     # noqa: E402
 from initial_conditions import material_cfg  # noqa: E402
+
+PISTON = """    {{
+        ID = 1
+        name = "piston, non-porous matrix"
+        sml = {sml}
+        artificial_viscosity = {{ alpha = {av_alpha}; beta = {av_beta}; }};
+        eos =
+        {{
+            type = 2
+            till_rho_0 = {rho_0}
+            till_A = {A}
+            till_B = {B}
+            till_E_0 = {E_0}
+            till_E_iv = {E_iv}
+            till_E_cv = {E_cv}
+            till_a = {a}
+            till_b = {b}
+            till_alpha = {alpha}
+            till_beta = {beta}
+            rho_limit = 0.0
+            cs_limit = 1.0
+        }};
+    }}"""
 
 
 def main():
@@ -40,21 +66,25 @@ def main():
     rho0 = m["rho_0"] / c["alpha_0"]
     dx = a.l0 / a.n
     sml = a.sml_factor * dx
-    npiston = int(math.ceil(a.sml_factor)) + 2
+    dxp = dx / c["alpha_0"]
+    npiston = int(math.ceil(sml / dxp)) + 2
     t_end = a.l0 * (1.0 - a.alpha_end / c["alpha_0"]) / a.v
     os.makedirs(a.outdir, exist_ok=True)
     with open(os.path.join(a.outdir, "impact.0000"), "w") as f:
-        for i in range(a.n + npiston):
-            x = (i + 0.5) * dx
-            mat, v = (0, 0.0) if i < a.n else (1, a.v)
+        rows = [((i + 0.5) * dx, 0.0, rho0, 0, c["alpha_0"]) for i in range(a.n)]
+        rows += [(a.l0 + (k + 0.5) * dxp, a.v, m["rho_0"], 1, 1.0) for k in range(npiston)]
+        for x, v, rho, mat, alpha in rows:
             for s in (-1.0, 1.0):
                 f.write("%.17e %.17e %.17e %.17e %.17e %d %.17e %.17e\n"
-                        % (s * x, -s * v, rho0 * dx, rho0, 0.0, mat, c["alpha_0"], 0.0))
+                        % (s * x, -s * v, rho0 * dx, rho, 0.0, mat, alpha, 0.0))
+    cfg = material_cfg(a.material, sml, a.av, ["sample"]).rstrip()
+    assert cfg.endswith(");")
+    piston = PISTON.format(sml=sml, av_alpha=a.av[0], av_beta=a.av[1], **m)
     with open(os.path.join(a.outdir, "material.cfg"), "w") as f:
-        f.write(material_cfg(a.material, sml, a.av, ["sample", "piston"]))
+        f.write(cfg[:-2].rstrip() + ",\n" + piston + "\n);\n")
     with open(os.path.join(a.outdir, "setup.txt"), "w") as f:
         f.write("material = %s\n" % a.material)
-        for k, v in (("v", a.v), ("l0", a.l0), ("n", a.n), ("dx", dx), ("sml", sml), ("npiston", npiston),
+        for k, v in (("v", a.v), ("l0", a.l0), ("n", a.n), ("dx", dx), ("sml", sml), ("npiston", npiston), ("dxp", dxp),
                      ("t_end", t_end), ("alpha_end", a.alpha_end), ("rho0", rho0)):
             f.write("%s = %.17g\n" % (k, v))
     print("%s: %d sample and %d piston particles, piston %g m/s, t_end = %.4g s"
