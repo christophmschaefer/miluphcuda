@@ -75,10 +75,10 @@ __global__ void compute_artificial_stress(int *interactions)
                 R[d][d] = -matepsilon_stress[matId]*main_stresses[d];
             }
         }    
-        // convert back in the original coordinate system with the rotation matrix
-        multiply_matrix(R, rotation_matrix, Rtmp);
+        // the columns of rotation_matrix are the eigenvectors (sigma = V diag V^T), so R = V diag(R) V^T
+        multiply_matrix(rotation_matrix, R, Rtmp);
         transpose_matrix(rotation_matrix);
-        multiply_matrix(rotation_matrix, Rtmp, R);
+        multiply_matrix(Rtmp, rotation_matrix, R);
         // now save R for the particle
         for (d = 0; d < DIM; d++) {
             for (e = 0; e < DIM; e++) {
