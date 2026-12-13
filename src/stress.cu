@@ -93,9 +93,10 @@ __global__ void set_stress_tensor(void)
             }
         }
         // rotate back the lowered principal stresses
-        multiply_matrix(sigmatmp, rotation_matrix, sigma);
+        // the columns of rotation_matrix are the eigenvectors: sigma = V diag V^T
+        multiply_matrix(rotation_matrix, sigmatmp, sigma);
         transpose_matrix(rotation_matrix);
-        multiply_matrix(rotation_matrix, sigma, sigmatmp);
+        multiply_matrix(sigma, rotation_matrix, sigmatmp);
 
         // sigmatmp now holds the stress tensor for particle i with damaged reduced stresses
         copy_matrix(sigmatmp, sigma);
