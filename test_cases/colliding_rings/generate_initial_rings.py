@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python
 
 import numpy as np
 import matplotlib.pyplot as plt
@@ -26,20 +26,22 @@ outputf = open("rings.0000", 'w')
 
 x = []
 y = []
-i = -offset
-while i < offset:
-    j = -offset
-    while j < offset:
+# lattice symmetric about the centre of the left ring (-offset, 0); the right ring is its mirror image (x -> -x),
+# so that the setup is mirror symmetric; particles are written in pairs (left, mirrored right)
+n = int(np.ceil(rmax/dx)) + 1
+for k in range(-n, n+1):
+    for l in range(-n, n+1):
+        i = k*dx
+        j = l*dx
         r = np.sqrt(i**2 + j**2)
         if r >= rmin and r <= rmax:
-            x.append(i-offset)
+            xl = i - offset
+            x.append(xl)
             y.append(j)
-            x.append(i+offset)
+            x.append(-xl)
             y.append(j)
-            print("%e %e %e 0.0 %e %e 0 0.0 0.0 0.0 0.0" % (i-offset, j, speed, mass, density), file=outputf)
-            print("%e %e %e 0.0 %e %e 0 0.0 0.0 0.0 0.0" % (i+offset, j, -speed, mass, density), file=outputf)
-        j += dx
-    i += dx
+            print("%.17e %.17e %e 0.0 %e %e 0 0.0 0.0 0.0 0.0" % (xl, j, speed, mass, density), file=outputf)
+            print("%.17e %.17e %e 0.0 %e %e 0 0.0 0.0 0.0 0.0" % (-xl, j, -speed, mass, density), file=outputf)
 
 
 outputf.close()
