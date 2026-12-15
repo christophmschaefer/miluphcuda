@@ -27,6 +27,14 @@
 #include "pressure.h"
 #include "config_parameter.h"
 
+#if PARTICLE_ACCRETION && UPDATE_SINK_VALUES
+/* accretion sheet: ParticleSinking() only records the accreted particles (one entry per thread via atomicAdd),
+   ProcessAccretionSheet() then applies UpdateSinkValues() to them one by one, avoiding the race on the point masses */
+__device__ int accretionCount;       // number of entries in this step
+__device__ int *accretionParticle;   // entry k: index of the accreted particle
+__device__ int *accretionSink;       // entry k: index of the point mass
+#endif
+
 
 #if PARTICLE_ACCRETION
 #if UPDATE_SINK_VALUES
@@ -67,14 +75,20 @@ __global__ void ParticleSinking()
             //distance between particle and each sink and particle velocity
 #if DIM == 2
             dist_0 = sqrt( (pointmass.x[0] - p.x[i])*(pointmass.x[0] - p.x[i]) + (pointmass.y[0] - p.y[i])*(pointmass.y[0] - p.y[i]) );
-	        dist_1 = sqrt( (pointmass.x[1] - p.x[i])*(pointmass.x[1] - p.x[i]) + (pointmass.y[1] - p.y[i])*(pointmass.y[1] - p.y[i]) );
+            dist_1 = 1e300;   // only one point mass: never chosen, and pointmass.x[1] is not read
+            if (numPointmasses > 1) {
+                dist_1 = sqrt( (pointmass.x[1] - p.x[i])*(pointmass.x[1] - p.x[i]) + (pointmass.y[1] - p.y[i])*(pointmass.y[1] - p.y[i]) );
+            }
 
             vel = sqrt(p.vx[i]*p.vx[i] + p.vy[i]*p.vy[i]);
 #endif //end DIM == 2
 
 #if DIM == 3
             dist_0 = sqrt( (pointmass.x[0] - p.x[i])*(pointmass.x[0] - p.x[i]) + (pointmass.y[0] - p.y[i])*(pointmass.y[0] - p.y[i]) + (pointmass.z[0] - p.z[i])*(pointmass.z[0] - p.z[i]) );
-	        dist_1 = sqrt( (pointmass.x[1] - p.x[i])*(pointmass.x[1] - p.x[i]) + (pointmass.y[1] - p.y[i])*(pointmass.y[1] - p.y[i]) + (pointmass.z[1] - p.z[i])*(pointmass.z[1] - p.z[i]) );
+            dist_1 = 1e300;   // only one point mass: never chosen, and pointmass.x[1] is not read
+            if (numPointmasses > 1) {
+                dist_1 = sqrt( (pointmass.x[1] - p.x[i])*(pointmass.x[1] - p.x[i]) + (pointmass.y[1] - p.y[i])*(pointmass.y[1] - p.y[i]) + (pointmass.z[1] - p.z[i])*(pointmass.z[1] - p.z[i]) );
+            }
 
             vel = sqrt(p.vx[i]*p.vx[i] + p.vy[i]*p.vy[i] + p.vz[i]*p.vz[i]);
 #endif //end DIM == 3
@@ -120,7 +134,10 @@ __global__ void ParticleSinking()
 		    //check if particle is to be accreted (bound) to sink: particle velocity < escape velocity && specific angular momentum of particle < angular momentum to form circular orbit
 		    if (vel < vel_esc && h < h_circ) {
 #if UPDATE_SINK_VALUES
-			    UpdateSinkValues(n, i);
+                /* record only, the point mass is updated in ProcessAccretionSheet() */
+                int k = atomicAdd(&accretionCount, 1);
+                accretionParticle[k] = i;
+                accretionSink[k] = n;
 #endif //UPDATE_SINK_VALUES
 			    p_rhs.materialId[i] = EOS_TYPE_IGNORE;
 			} 
@@ -132,3 +149,36 @@ __global__ void ParticleSinking()
 	}
 }
 #endif //PARTICLE_ACCRETION
+
+#if PARTICLE_ACCRETION && UPDATE_SINK_VALUES
+/* launched with a single thread, after ParticleSinking() */
+__global__ void ProcessAccretionSheet(void)
+{
+    int k;
+
+    for (k = 0; k < accretionCount; k++) {
+        UpdateSinkValues(accretionSink[k], accretionParticle[k]);
+    }
+    accretionCount = 0;
+}
+
+static int *accretionParticle_d = NULL;
+static int *accretionSink_d = NULL;
+
+void initAccretionSheet(int maxParticles)
+{
+    int zero = 0;
+
+    cudaVerify(cudaMalloc((void**)&accretionParticle_d, maxParticles*sizeof(int)));
+    cudaVerify(cudaMalloc((void**)&accretionSink_d, maxParticles*sizeof(int)));
+    cudaVerify(cudaMemcpyToSymbol(accretionParticle, &accretionParticle_d, sizeof(int*)));
+    cudaVerify(cudaMemcpyToSymbol(accretionSink, &accretionSink_d, sizeof(int*)));
+    cudaVerify(cudaMemcpyToSymbol(accretionCount, &zero, sizeof(int)));
+}
+
+void freeAccretionSheet(void)
+{
+    cudaVerify(cudaFree(accretionParticle_d));
+    cudaVerify(cudaFree(accretionSink_d));
+}
+#endif

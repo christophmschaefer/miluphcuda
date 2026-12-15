@@ -230,6 +230,9 @@ void initIntegration()
     cudaVerifyKernel((initInviscidSPH<<<numberOfMultiprocessors*4, NUM_THREADS_512>>>()));
     cudaVerify(cudaDeviceSynchronize());
 #endif
+#if PARTICLE_ACCRETION && UPDATE_SINK_VALUES
+    initAccretionSheet(maxNumberOfParticles);
+#endif
 }
 
 
@@ -257,6 +260,10 @@ void afterIntegrationStep(void)
 #endif
 #if PARTICLE_ACCRETION
     cudaVerifyKernel((ParticleSinking<<<numberOfMultiprocessors*4, NUM_THREADS_PRESSURE>>>()));
+#if UPDATE_SINK_VALUES
+    /* one thread: the point masses are updated one accreted particle after the other */
+    cudaVerifyKernel((ProcessAccretionSheet<<<1, 1>>>()));
+#endif
 #endif
 
 #if MORE_OUTPUT
@@ -280,6 +287,9 @@ void endIntegration(void)
 #if DIM == 3
     cudaVerify(cudaFree(minzPerBlock));
     cudaVerify(cudaFree(maxzPerBlock));
+#endif
+#if PARTICLE_ACCRETION && UPDATE_SINK_VALUES
+    freeAccretionSheet();
 #endif
 
     cleanupMaterials();
