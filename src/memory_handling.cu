@@ -110,6 +110,9 @@ int allocate_particles_memory(struct Particle *a, int allocate_immutables)
 	cudaVerify(cudaMalloc((void**)&a->d, memorySizeForParticles));
 	cudaVerify(cudaMalloc((void**)&a->damage_total, memorySizeForParticles));
 	cudaVerify(cudaMalloc((void**)&a->dddt, memorySizeForParticles));
+# if SHEAR_DAMAGE
+	cudaVerify(cudaMalloc((void**)&a->damage_shear, memorySizeForParticles));
+# endif
 
 	cudaVerify(cudaMalloc((void**)&a->numFlaws, memorySizeForInteractions));
 	cudaVerify(cudaMalloc((void**)&a->numActiveFlaws, memorySizeForInteractions));
@@ -520,6 +523,9 @@ int copy_particles_variables_device_to_device(struct Particle *dst, struct Parti
 #if FRAGMENTATION
     cudaVerify(cudaMemcpy(dst->d, src->d, memorySizeForParticles, cudaMemcpyDeviceToDevice));
     cudaVerify(cudaMemcpy(dst->damage_total, src->damage_total, memorySizeForParticles, cudaMemcpyDeviceToDevice));
+# if SHEAR_DAMAGE
+    cudaVerify(cudaMemcpy(dst->damage_shear, src->damage_shear, memorySizeForParticles, cudaMemcpyDeviceToDevice));
+# endif
     cudaVerify(cudaMemcpy(dst->numActiveFlaws, src->numActiveFlaws, memorySizeForInteractions, cudaMemcpyDeviceToDevice));
 #endif
 
@@ -711,6 +717,9 @@ int free_particles_memory(struct Particle *a, int free_immutables)
 	cudaVerify(cudaFree(a->d));
 	cudaVerify(cudaFree(a->damage_total));
 	cudaVerify(cudaFree(a->dddt));
+# if SHEAR_DAMAGE
+	cudaVerify(cudaFree(a->damage_shear));
+# endif
 	cudaVerify(cudaFree(a->numFlaws));
 	cudaVerify(cudaFree(a->numActiveFlaws));
     if (free_immutables) {
@@ -959,6 +968,12 @@ int init_allocate_memory(void)
 	cudaVerify(cudaMalloc((void**)&p_device.d, memorySizeForParticles));
 	cudaVerify(cudaMalloc((void**)&p_device.damage_total, memorySizeForParticles));
 	cudaVerify(cudaMalloc((void**)&p_device.dddt, memorySizeForParticles));
+# if SHEAR_DAMAGE
+	cudaVerify(cudaMallocHost((void**)&p_host.damage_shear, memorySizeForParticles));
+	cudaVerify(cudaMalloc((void**)&p_device.damage_shear, memorySizeForParticles));
+	memset(p_host.damage_shear, 0, memorySizeForParticles);
+	cudaVerify(cudaMemset(p_device.damage_shear, 0, memorySizeForParticles));
+# endif
 
 	cudaVerify(cudaMallocHost((void**)&p_host.numFlaws, memorySizeForInteractions));
 	cudaVerify(cudaMalloc((void**)&p_device.numFlaws, memorySizeForInteractions));
@@ -1244,6 +1259,9 @@ int copy_particle_data_to_device()
 #endif
 #if FRAGMENTATION
 	cudaVerify(cudaMemcpy(p_device.d, p_host.d, memorySizeForParticles, cudaMemcpyHostToDevice));
+# if SHEAR_DAMAGE
+	cudaVerify(cudaMemcpy(p_device.damage_shear, p_host.damage_shear, memorySizeForParticles, cudaMemcpyHostToDevice));
+# endif
 	cudaVerify(cudaMemcpy(p_device.numFlaws, p_host.numFlaws, memorySizeForInteractions, cudaMemcpyHostToDevice));
 	cudaVerify(cudaMemcpy(p_device.numActiveFlaws, p_host.numActiveFlaws, memorySizeForInteractions, cudaMemcpyHostToDevice));
     cudaVerify(cudaMemcpy(p_device.flaws, p_host.flaws, memorySizeForActivationThreshold, cudaMemcpyHostToDevice));
@@ -1473,6 +1491,10 @@ int free_memory()
 	cudaVerify(cudaFree(p_device.d));
 	cudaVerify(cudaFree(p_device.damage_total));
 	cudaVerify(cudaFree(p_device.dddt));
+# if SHEAR_DAMAGE
+	cudaVerify(cudaFreeHost(p_host.damage_shear));
+	cudaVerify(cudaFree(p_device.damage_shear));
+# endif
 	cudaVerify(cudaFreeHost(p_host.dddt));
 	cudaVerify(cudaFreeHost(p_host.numFlaws));
 	cudaVerify(cudaFree(p_device.numFlaws));

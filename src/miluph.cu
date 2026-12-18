@@ -182,6 +182,12 @@ static void print_compile_information(void)
     strcpy(yesno, "no");
 # endif
     fprintf(stdout, "Damage acts on S tensor:\t  %s\n", yesno);
+# if SHEAR_DAMAGE
+    strcpy(yesno, "yes");
+# else
+    strcpy(yesno, "no");
+# endif
+    fprintf(stdout, "Shear damage (Collins et al. 2004):\t  %s\n", yesno);
 #endif
 
 #if PALPHA_POROSITY

@@ -198,7 +198,10 @@ struct Particle {
 
 #if FRAGMENTATION
     double *d;             ///< DIM-root of tensile damage
-    double *damage_total;  ///< tensile damage + porous damage (directly, not DIM-root)
+    double *damage_total;  ///< tensile damage + porous damage + shear damage (directly, not DIM-root)
+# if SHEAR_DAMAGE
+    double *damage_shear;  ///< shear damage of Collins et al. (2004) (directly, not DIM-root)
+# endif
     double *dddt; ///< the time derivative of DIM-root of (tensile) damage
     int *numFlaws; ///< the total number of flaws
     int maxNumFlaws; ///< the maximum number of flaws allowed per particle

@@ -804,6 +804,24 @@ void read_particles_from_file(File inputFile)
         }
         free(x);
 
+#  if SHEAR_DAMAGE
+        /* read shear damage; optional, since initial conditions usually do not contain it */
+        for (i = 0; i < my_anop; i++)
+            p_host.damage_shear[i] = 0.0;
+        if (H5Lexists(file_id, "/damage_shear", H5P_DEFAULT) > 0) {
+            hid_t damage_shear_id = H5Dopen(file_id, "/damage_shear", H5P_DEFAULT);
+
+            x = (double *) malloc(sizeof(double) * my_anop);
+            status = H5Dread(damage_shear_id, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, x);
+            status = H5Dclose(damage_shear_id);
+            for (i = 0; i < my_anop; i++)
+                p_host.damage_shear[i] = x[i];
+            free(x);
+        } else if (param.restart) {
+            fprintf(stderr, "Warning: restart, but no /damage_shear in input file. Starting with damage_shear = 0.\n");
+        }
+#  endif
+
         /* read max number of activation thresholds */
         maxnof_id = H5Dopen(file_id, "/maximum_number_of_flaws", H5P_DEFAULT);
         if (maxnof_id < 0) {
@@ -2609,6 +2627,32 @@ void write_particles_to_file(File file) {
         status = H5Dclose(damage_total_id);
 # endif
 
+# if SHEAR_DAMAGE
+        /* shear damage (Collins et al. 2004), directly, not DIM-root */
+        {
+            hid_t damage_shear_id = create_compressed_dataset(file_id, "/damage_shear", H5T_NATIVE_DOUBLE,
+                                                              dataspace_id, dims, 1);
+            for (i = 0; i < numberOfParticles; i++)
+                x[i] = p_host.damage_shear[i];
+            status = H5Dwrite(damage_shear_id, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, x);
+            status = H5Dclose(damage_shear_id);
+
+            /* total damage as used in the yield strength, see damageLimit() */
+            hid_t damage_total_shear_id = create_compressed_dataset(file_id, "/damage_total", H5T_NATIVE_DOUBLE,
+                                                                    dataspace_id, dims, 1);
+            for (i = 0; i < numberOfParticles; i++) {
+                x[i] = pow(p_host.d[i], DIM) + p_host.damage_shear[i];
+#  if PALPHA_POROSITY
+                x[i] += pow(p_host.damage_porjutzi[i], DIM);
+#  endif
+                if (x[i] > 1.0)
+                    x[i] = 1.0;
+            }
+            status = H5Dwrite(damage_total_shear_id, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, x);
+            status = H5Dclose(damage_total_shear_id);
+        }
+# endif
+
         /* find maximum number of flaws of all particles */
         maxnof = -1;
         for (i = 0; i < numberOfParticles; i++) {
@@ -3258,6 +3302,9 @@ void copyToHostAndWriteToFile(int timestep, int lastTimestep)
 #if FRAGMENTATION
     cudaVerify(cudaMemcpy(p_host.d, p_device.d, memorySizeForParticles, cudaMemcpyDeviceToHost));
     cudaVerify(cudaMemcpy(p_host.dddt, p_device.dddt, memorySizeForParticles, cudaMemcpyDeviceToHost));
+# if SHEAR_DAMAGE
+    cudaVerify(cudaMemcpy(p_host.damage_shear, p_device.damage_shear, memorySizeForParticles, cudaMemcpyDeviceToHost));
+# endif
     cudaVerify(cudaMemcpy(p_host.numActiveFlaws, p_device.numActiveFlaws, memorySizeForInteractions, cudaMemcpyDeviceToHost));
     cudaVerify(cudaMemcpy(p_host.flaws, p_device.flaws, memorySizeForActivationThreshold, cudaMemcpyDeviceToHost));
 # if PALPHA_POROSITY

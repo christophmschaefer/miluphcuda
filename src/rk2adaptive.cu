@@ -762,6 +762,9 @@ __global__ void integrateFirstStep(void)
             }
         }
         rk[RKFIRST].ep[i] = rk[RKSTART].ep[i] + dt * B21 * rk[RKSTART].edotp[i];
+#if SHEAR_DAMAGE
+        rk[RKFIRST].damage_shear[i] = rk[RKSTART].damage_shear[i];   /* accumulated in plasticityModel(), as ep */
+#endif
         rk[RKFIRST].eps_tot[i] = rk[RKSTART].eps_tot[i] + dt * B21 * rk[RKSTART].deps_totdt[i];
 #endif
 #if JC_PLASTICITY
@@ -884,6 +887,9 @@ __global__ void integrateSecondStep(void)
             rk[RKSECOND].S[i*DIM*DIM+j] = rk[RKSTART].S[i*DIM*DIM+j] + dt * (B31 * rk[RKSTART].dSdt[i*DIM*DIM+j] + B32 * rk[RKFIRST].dSdt[i*DIM*DIM+j]);
         }
         rk[RKSECOND].ep[i] = rk[RKSTART].ep[i] + dt * (B31 * rk[RKSTART].edotp[i] + B32 * rk[RKFIRST].edotp[i]);
+#if SHEAR_DAMAGE
+        rk[RKSECOND].damage_shear[i] = rk[RKSTART].damage_shear[i];
+#endif
         rk[RKSECOND].eps_tot[i] = rk[RKSTART].eps_tot[i]
                                   + dt * (B31 * rk[RKSTART].deps_totdt[i] + B32 * rk[RKFIRST].deps_totdt[i]);
 #endif
@@ -1071,6 +1077,9 @@ __global__ void integrateThirdStep(void)
                                       (    C1 * rk[RKSTART].edotp[i]
                                            + C2 * rk[RKFIRST].edotp[i]
                                            + C3 * rk[RKSECOND].edotp[i]);
+#if SHEAR_DAMAGE
+        p.damage_shear[i] = rk[RKSTART].damage_shear[i];
+#endif
         p.edotp[i] = 1./6. * ( C1 * rk[RKSTART].edotp[i]
                                + C2 * rk[RKFIRST].edotp[i]
                                + C3 * rk[RKSECOND].edotp[i]);

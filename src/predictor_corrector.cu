@@ -259,6 +259,9 @@ __global__ void PredictorStep()
             }
         }
         predictor.ep[i] = p.ep[i] + dt/2 * p.edotp[i];
+#if SHEAR_DAMAGE
+        predictor.damage_shear[i] = p.damage_shear[i];   /* accumulated in plasticityModel(), as ep */
+#endif
         predictor.eps_tot[i] = p.eps_tot[i] + dt/2 * p.deps_totdt[i];
 #endif
     }
