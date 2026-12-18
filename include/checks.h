@@ -110,6 +110,10 @@
 # error You have chosen COLLINS_PLASTICITY_SIMPLE and also COLLINS_PLASTICITY_INCLUDE_MELT_ENERGY in parameter.h. This combination is not implemented yet...
 #endif
 
+#if SHEAR_DAMAGE && !(COLLINS_PLASTICITY && FRAGMENTATION)
+# error SHEAR_DAMAGE requires COLLINS_PLASTICITY and FRAGMENTATION.
+#endif
+
 #if COLLINS_PLASTICITY && DAMAGE_ACTS_ON_S
 # error You chose COLLINS_PLASTICITY and also DAMAGE_ACTS_ON_S in parameter.h. Not a good idea.
 #endif

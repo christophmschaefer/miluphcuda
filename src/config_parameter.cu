@@ -96,6 +96,10 @@ double *matCohesion_d;
 double *matCohesionDamaged_d;
 double *matTensilePressureLimit_d;
 double *matStrainWeakeningEps_d;
+#if SHEAR_DAMAGE
+double *matBrittleDuctilePressure_d;
+double *matBrittlePlasticPressure_d;
+#endif
 #if MURDOCH_ENVELOPE
 double *matMurdochDtan_d;
 double *matMurdochSigmaH_d;
@@ -333,6 +337,10 @@ __constant__ double *matCohesion;
 __constant__ double *matCohesionDamaged;
 __constant__ double *matTensilePressureLimit;
 __constant__ double *matStrainWeakeningEps;
+#if SHEAR_DAMAGE
+__constant__ double *matBrittleDuctilePressure;   // P_bd, Collins et al. (2004)
+__constant__ double *matBrittlePlasticPressure;   // P_bp, Collins et al. (2004)
+#endif
 #if MURDOCH_ENVELOPE
 __constant__ double *matMurdochDtan;      // tan(phi_0) - tan(phi_inf)
 __constant__ double *matMurdochSigmaH;    // sigma_h
@@ -539,6 +547,10 @@ void transferMaterialsToGPU()
         double *cohesion_damaged = (double*)calloc(numberOfElements, sizeof(double));
         double *tensile_pressure_limit = (double*)calloc(numberOfElements, sizeof(double));
         double *strain_weakening_eps = (double*)calloc(numberOfElements, sizeof(double));
+#if SHEAR_DAMAGE
+        double *brittle_ductile_pressure = (double*)calloc(numberOfElements, sizeof(double));
+        double *brittle_plastic_pressure = (double*)calloc(numberOfElements, sizeof(double));
+#endif
 #if MURDOCH_ENVELOPE
         double *friction_angle_low_pressure = (double*)calloc(numberOfElements, sizeof(double));
         double *murdoch_sigma_h = (double*)calloc(numberOfElements, sizeof(double));
@@ -901,6 +913,21 @@ void transferMaterialsToGPU()
                 fprintf(stderr, "Error: strain_weakening_eps must be >= 0 (0 = off), material %d.\n", ID);
                 exit(1);
             }
+#if SHEAR_DAMAGE
+            /* optional: brittle-ductile and brittle-plastic transition pressures for the shear damage of
+             * Collins et al. (2004); default 0 = no shear damage for this material */
+            if (!config_setting_lookup_float(subset, "brittle_ductile_pressure", &brittle_ductile_pressure[ID]))
+                brittle_ductile_pressure[ID] = 0.0;
+            if (!config_setting_lookup_float(subset, "brittle_plastic_pressure", &brittle_plastic_pressure[ID]))
+                brittle_plastic_pressure[ID] = 0.0;
+            if ((brittle_ductile_pressure[ID] > 0.0 || brittle_plastic_pressure[ID] > 0.0)
+                && !(brittle_ductile_pressure[ID] > 0.0
+                     && brittle_plastic_pressure[ID] > brittle_ductile_pressure[ID])) {
+                fprintf(stderr, "Error: SHEAR_DAMAGE requires 0 < brittle_ductile_pressure < brittle_plastic_pressure "
+                        "(or both 0 = off), material %d.\n", ID);
+                exit(1);
+            }
+#endif
             /* internal friction: either as angle (friction_angle, in rad) or directly as coefficient
              * (friction_coefficient = tan(friction_angle)), e.g., mu_i, mu_d from Collins et al. (2004) or iSALE
              * (fricint, fricdam), but not both. Internally always stored as angle. Note that all pressure-dependent
@@ -1310,6 +1337,10 @@ void transferMaterialsToGPU()
         cudaVerify(cudaMalloc((void **)&matCohesionDamaged_d, numberOfElements*sizeof(double)));
         cudaVerify(cudaMalloc((void **)&matTensilePressureLimit_d, numberOfElements*sizeof(double)));
         cudaVerify(cudaMalloc((void **)&matStrainWeakeningEps_d, numberOfElements*sizeof(double)));
+#if SHEAR_DAMAGE
+        cudaVerify(cudaMalloc((void **)&matBrittleDuctilePressure_d, numberOfElements*sizeof(double)));
+        cudaVerify(cudaMalloc((void **)&matBrittlePlasticPressure_d, numberOfElements*sizeof(double)));
+#endif
 #if MURDOCH_ENVELOPE
         cudaVerify(cudaMalloc((void **)&matMurdochDtan_d, numberOfElements*sizeof(double)));
         cudaVerify(cudaMalloc((void **)&matMurdochSigmaH_d, numberOfElements*sizeof(double)));
@@ -1429,6 +1460,10 @@ void transferMaterialsToGPU()
         cudaVerify(cudaMemcpy(matCohesionDamaged_d, cohesion_damaged, numberOfElements*sizeof(double), cudaMemcpyHostToDevice));
         cudaVerify(cudaMemcpy(matTensilePressureLimit_d, tensile_pressure_limit, numberOfElements*sizeof(double), cudaMemcpyHostToDevice));
         cudaVerify(cudaMemcpy(matStrainWeakeningEps_d, strain_weakening_eps, numberOfElements*sizeof(double), cudaMemcpyHostToDevice));
+#if SHEAR_DAMAGE
+        cudaVerify(cudaMemcpy(matBrittleDuctilePressure_d, brittle_ductile_pressure, numberOfElements*sizeof(double), cudaMemcpyHostToDevice));
+        cudaVerify(cudaMemcpy(matBrittlePlasticPressure_d, brittle_plastic_pressure, numberOfElements*sizeof(double), cudaMemcpyHostToDevice));
+#endif
 #if MURDOCH_ENVELOPE
         cudaVerify(cudaMemcpy(matMurdochDtan_d, murdoch_dtan, numberOfElements*sizeof(double), cudaMemcpyHostToDevice));
         cudaVerify(cudaMemcpy(matMurdochSigmaH_d, murdoch_sigma_h, numberOfElements*sizeof(double), cudaMemcpyHostToDevice));
@@ -1610,6 +1645,10 @@ void transferMaterialsToGPU()
         cudaVerify(cudaMemcpyToSymbol(matCohesionDamaged, &matCohesionDamaged_d, sizeof(void*)));
         cudaVerify(cudaMemcpyToSymbol(matTensilePressureLimit, &matTensilePressureLimit_d, sizeof(void*)));
         cudaVerify(cudaMemcpyToSymbol(matStrainWeakeningEps, &matStrainWeakeningEps_d, sizeof(void*)));
+#if SHEAR_DAMAGE
+        cudaVerify(cudaMemcpyToSymbol(matBrittleDuctilePressure, &matBrittleDuctilePressure_d, sizeof(void*)));
+        cudaVerify(cudaMemcpyToSymbol(matBrittlePlasticPressure, &matBrittlePlasticPressure_d, sizeof(void*)));
+#endif
 #if MURDOCH_ENVELOPE
         cudaVerify(cudaMemcpyToSymbol(matMurdochDtan, &matMurdochDtan_d, sizeof(void*)));
         cudaVerify(cudaMemcpyToSymbol(matMurdochSigmaH, &matMurdochSigmaH_d, sizeof(void*)));
@@ -1697,6 +1736,16 @@ void transferMaterialsToGPU()
                 fprintf(stdout, "    material %d: strain_weakening_eps = %g (cohesion decreases linearly with the total integrated strain, zero at eps_tot = %g)\n",
                         i, strain_weakening_eps[i], strain_weakening_eps[i]);
         }
+# if SHEAR_DAMAGE
+        fprintf(stdout, "\nShear damage (SHEAR_DAMAGE, Collins et al. 2004):\n");
+        for (i = 0; i < numberOfMaterials; i++) {
+            if (brittle_ductile_pressure[i] > 0.0)
+                fprintf(stdout, "    material %d: brittle_ductile_pressure = %g Pa, brittle_plastic_pressure = %g Pa\n",
+                        i, brittle_ductile_pressure[i], brittle_plastic_pressure[i]);
+            else
+                fprintf(stdout, "    material %d: no shear damage\n", i);
+        }
+# endif
 # if MURDOCH_ENVELOPE
         fprintf(stdout, "\nNonlinear failure envelope (MURDOCH_ENVELOPE, Murdoch et al. 2026), "
                 "yield strength = largest Mohr circle:\n");
@@ -2068,6 +2117,10 @@ void transferMaterialsToGPU()
         free(cohesion_damaged);
         free(tensile_pressure_limit);
         free(strain_weakening_eps);
+#if SHEAR_DAMAGE
+        free(brittle_ductile_pressure);
+        free(brittle_plastic_pressure);
+#endif
 #if MURDOCH_ENVELOPE
         free(friction_angle_low_pressure);
         free(murdoch_sigma_h);
@@ -2225,6 +2278,10 @@ void cleanupMaterials()
     cudaVerify(cudaFree(matCohesionDamaged_d));
     cudaVerify(cudaFree(matTensilePressureLimit_d));
     cudaVerify(cudaFree(matStrainWeakeningEps_d));
+#if SHEAR_DAMAGE
+    cudaVerify(cudaFree(matBrittleDuctilePressure_d));
+    cudaVerify(cudaFree(matBrittlePlasticPressure_d));
+#endif
 #if MURDOCH_ENVELOPE
     cudaVerify(cudaFree(matMurdochDtan_d));
     cudaVerify(cudaFree(matMurdochSigmaH_d));

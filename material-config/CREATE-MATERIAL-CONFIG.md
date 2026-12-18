@@ -457,6 +457,12 @@ You need to set `COLLINS_PLASTICITY` in parameter.h (at compile time), and in th
                                                             COLLINS_PLASTICITY_INCLUDE_MELT_ENERGY
                                                             in parameter.h (see comments there)
 
+        eos.brittle_ductile_pressure    float   0.          only with SHEAR_DAMAGE (and FRAGMENTATION) in
+        eos.brittle_plastic_pressure    float   0.          parameter.h: transition pressures P_bd < P_bp (Pa)
+                                                            of the shear damage of Collins et al. (2004);
+                                                            both 0 = no shear damage for this material
+                                                            (values in Collins et al. 2004: 1.23e9, 2.35e9)
+
 --------------------------------
 
 **Plasticity model: Collins simple**

@@ -235,6 +235,16 @@
 //       COLLINS_PLASTICITY_INCLUDE_MELT_ENERGY, which adds a factor (1-e/e_melt) to the yield strength.
 #define COLLINS_PLASTICITY 0
 #define COLLINS_PLASTICITY_INCLUDE_MELT_ENERGY 0
+//       SHEAR_DAMAGE: additional shear damage D_s following Collins et al. (2004, MAPS 39, 217, eqs. A5-A7), which
+//       accumulates with the plastic strain eps_p from the radial return
+//       (requires COLLINS_PLASTICITY and FRAGMENTATION):
+//              dD_s = d(eps_p) / eps_f(P),    eps_p measured as sqrt(J2) of the plastic strain (as in Collins/iSALE),
+//                                             i.e., sqrt(3)/2 times the von Mises equivalent plastic strain p.ep
+//              eps_f(P): 0.01 for P <= 0, linear to 0.05 at P_bd, to 0.1 at P_bp, to 1 at 2 P_bp, and 1 above
+//              damage = tensile (Grady-Kipp) [+ porous] + D_s, limited to 1
+//       P_bd and P_bp are set per material in material.cfg (eos group): brittle_ductile_pressure,
+//       brittle_plastic_pressure (in Pa); default 0 = no shear damage for this material.
+#define SHEAR_DAMAGE 0
 
 //   (5) Simplified version of COLLINS_PLASTICITY, which uses only the Lundborg strength representation (Y_i above).
 //       For more detailed modeling including crack growth (FRAGMENTATION) use the regular COLLINS_PLASTICITY above.

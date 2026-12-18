@@ -111,6 +111,10 @@ extern double *matCohesion_d;
 extern double *matCohesionDamaged_d;
 extern double *matTensilePressureLimit_d;
 extern double *matStrainWeakeningEps_d;
+#if SHEAR_DAMAGE
+extern double *matBrittleDuctilePressure_d;
+extern double *matBrittlePlasticPressure_d;
+#endif
 #if MURDOCH_ENVELOPE
 extern double *matMurdochDtan_d;
 extern double *matMurdochSigmaH_d;
@@ -286,6 +290,10 @@ extern __constant__ double *matCohesion;
 extern __constant__ double *matCohesionDamaged;
 extern __constant__ double *matTensilePressureLimit;
 extern __constant__ double *matStrainWeakeningEps;
+#if SHEAR_DAMAGE
+extern __constant__ double *matBrittleDuctilePressure;
+extern __constant__ double *matBrittlePlasticPressure;
+#endif
 #if MURDOCH_ENVELOPE
 extern __constant__ double *matMurdochDtan;
 extern __constant__ double *matMurdochSigmaH;
