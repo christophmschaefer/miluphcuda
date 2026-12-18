@@ -1,0 +1,77 @@
+# Shear damage: homogeneous pure shear against a material-point solution
+
+This test checks the shear damage of Collins et al. (2004) (`SHEAR_DAMAGE` with `COLLINS_PLASTICITY` and
+`FRAGMENTATION`): the accumulation dD_s = d(eps_p)/eps_f(P) from the radial-return plastic strain, the pressure
+dependence of the plastic strain at failure eps_f(P), and the feedback of the damage on the yield strength,
+Y = min((1-D) Y_i + D Y_d, Y_i). It compares the SPH solution in the interior of a cube in homogeneous isochoric pure
+shear with the solution of the same constitutive model for one material point (`reference.py`).
+
+## Physics and reference solution
+
+The cube is pre-compressed to a pressure P0 (Tillotson, e = 0) and starts with the velocity field
+v = epsdot (x, -y, 0). The strain rate tensor diag(epsdot, -epsdot, 0) is deviatoric and free of rotation: the density
+stays constant, the deviator is S = s diag(1, -1, 0) with sqrt(J2) = |s|, and the state is homogeneous until the
+release waves from the free surfaces arrive. Elastic loading ds/dt = 2 G epsdot up to Y(P, D), then plastic flow with
+the plastic strain eps_p (sqrt(J2) of the plastic strain tensor, as in Collins/iSALE; the output
+/total_plastic_strain is the von Mises equivalent ep = 2/sqrt(3) eps_p). The pressure rises by the plastic work
+(de/dt = 2 s epsdot / rho, thermal term of the Tillotson EOS), so eps_f(P) changes during the run. `reference.py`
+integrates these equations with 2e5 steps (elastic predictor, radial return, damage increment, as in
+`plasticityModel()`).
+
+Material (`reference.py`, `MAT`): granite-like Tillotson (rho_0 = 2680 kg/m^3, A = B = 18 GPa, Benz & Asphaug 1999),
+G = 10 GPa, Collins strength with Y_0 = 90 MPa, mu_i = 2, Y_M = 1.5 GPa, Y_0d = 0, mu_d = 0.8, and
+P_bd = 1.23 GPa, P_bp = 2.35 GPa. The cases (P0 in GPa) cover the regimes of eps_f(P); total strain
+epsdot t_end = 0.2:
+
+| case | P0  | eps_f(P0) | Y_i(P0) [GPa] | Y_d(P0) [GPa] | strain at yield | P(t_end) [GPa] | eps_p(t_end) | D_s(t_end) |
+|------|-----|-----------|---------------|---------------|-----------------|----------------|--------------|------------|
+| p0.0 | 0   | 0.01      | 0.09          | 0             | 0.0046          | 0.003          | 0.20         | 1          |
+| p0.6 | 0.6 | 0.0295    | 0.738         | 0.48          | 0.038           | 1.05           | 0.158        | 1          |
+| p1.8 | 1.8 | 0.0754    | 1.103         | 1.10 (= Y_i)  | 0.056           | 2.51           | 0.140        | 1          |
+| p3.5 | 3.5 | 0.540     | 1.264         | 1.26 (= Y_i)  | 0.064           | 4.27           | 0.135        | 0.19       |
+| p6.0 | 6   | 1         | 1.352         | 1.35 (= Y_i)  | 0.068           | 6.81           | 0.132        | 0.132      |
+
+In p0.0 and p0.6 the damage softens the material (Y drops from Y_i towards Y_d = mu_d P); from p1.8 on, Y_d > Y_i and
+the damage has no effect on Y (semi-brittle and plastic regime, Collins et al. 2004), the test then checks only the
+accumulation. In p1.8 the pressure crosses P_bp during the run.
+
+## Set-up
+
+`build.sh` builds `miluphcuda` from the default `include/parameter.h` with the switches set by `sed` (3D, SOLID,
+COLLINS_PLASTICITY, FRAGMENTATION, SHEAR_DAMAGE, no porosity, fixed sml, no fast integration scheme; the tensorial
+correction as in the default). It fails if a switch is not found.
+
+`initial_conditions.py`: cube [-1, 1]^3 m on a cubic lattice, dx = 0.04 m (125000 particles, `--dx`), sml = 2.1 dx,
+density for P0, e = 0, S = 0, one flaw per particle with an activation threshold of 1e10 (no tensile damage),
+artificial viscosity off (homogeneous flow without shocks; the linear term would act as a viscous stress along the
+compressive y direction). The central cube |x|, |y|, |z| <= 0.25 m (`--rc`) is checked; the run ends before the
+elastic release waves from the surfaces can reach it, t_end = (L - rc)/(1.25 c_L), and epsdot = 0.2/t_end
+(about 1150 to 1260 1/s, edge velocities about 1.2 km/s).
+
+The time step is limited to t_end/NSTEPS (`-M`, default NSTEPS = 4000): the plastic strain and the damage are
+accumulated once per step, which is first order in dt. With 1000 steps, the material-point scheme itself deviates
+from the converged reference by 0.03 in D_s and 6 % in sqrt(J2) for p0.0 (the yield strength collapses within about
+70 steps), with 4000 steps by 0.008 and 1.8 %, with 10000 steps by 0.003 and 0.7 %.
+
+## Running
+
+```
+CUDA_DIR=/usr/local/cuda-12.8 GPU_ARCH=-arch=sm_61 ./build.sh
+./run.sh                                          # run_p1.8_rk2_adaptive
+for c in p0.0 p0.6 p1.8 p3.5 p6.0; do CASE=$c ./run.sh; done
+CASE=p0.6 INTEGRATOR=monaghan_pc ./run.sh         # run_p0.6_monaghan_pc
+CASE=p0.0 NSTEPS=10000 ./run.sh
+./compare.py --plot shear_damage.png run_*
+./reference.py --case p0.6                        # the reference solution alone
+```
+
+`compare.py` compares every output with the reference at the same time: in the central cube (moved with the flow),
+the means of /damage_shear, sqrt(J2) from /deviatoric_stress, /p and /total_plastic_strain, the spread of the damage,
+the change of the density, the tensile damage (must stay 0) and /damage_total (must equal min(1, D_s)). It prints
+PASS or FAIL for the largest errors against the tolerances `TOL` (preliminary: 0.02 absolute for D_s and its spread,
+2 % for sqrt(J2) and 1 % for P relative to max(P, sqrt(J2), Y_0), 3 % for ep with a floor of 2e-3, 1e-3 for the
+density). Note that a run in which the damage simply does not grow fails in all cases with D_s(t_end) > 0.02.
+
+## Results
+
+Not run yet (patches compile-tested only, nvcc 12.0, sm_61).
