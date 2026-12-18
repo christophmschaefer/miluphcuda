@@ -38,6 +38,24 @@ extern __device__ SPH_kernel kernel;
 #endif
 
 
+#if SHEAR_DAMAGE
+/* plastic strain at failure eps_f(P) of the shear damage, Collins et al. (2004), appendix: 0.01 at P = 0, linear to
+   0.05 at the brittle-ductile transition P_bd, linear to 0.1 at the brittle-plastic transition P_bp, linear to 1 at
+   2 P_bp; eps_f = 0.01 for P < 0 and eps_f = 1 for P > 2 P_bp */
+__device__ static double shearDamageFailureStrain(double pressure, double p_bd, double p_bp)
+{
+    if (pressure <= 0.0)
+        return 0.01;
+    if (pressure < p_bd)
+        return 0.01 + 0.04 * pressure / p_bd;
+    if (pressure < p_bp)
+        return 0.05 + 0.05 * (pressure - p_bd) / (p_bp - p_bd);
+    if (pressure < 2.0 * p_bp)
+        return 0.1 + 0.9 * (pressure - p_bp) / p_bp;
+    return 1.0;
+}
+#endif
+
 #if PURE_REGOLITH
 __global__ void plasticity()
 {
@@ -538,8 +556,25 @@ __global__ void plasticityModel(void) {
             if (matEOS[mid] == EOS_TYPE_EPSILON)
                 G_eff /= p.alpha_epspor[i];
 # endif
-            if (G_eff > 0.0)
+            if (G_eff > 0.0) {
                 p.ep[i] += (1.0 - mises_f) * sqrt(3.0 * J2) / (3.0 * G_eff);
+# if SHEAR_DAMAGE
+                /* Shear damage, Collins et al. (2004, eqs. A5-A7): D_s grows with the plastic strain measured as in
+                   Collins/iSALE by the second invariant, sqrt(J2) of the plastic strain increment,
+                       d(eps_p) = (1 - f) sqrt(J2_trial) / (2 G_eff) = sqrt(3)/2 d(ep).
+                   Accumulated incrementally, dD_s = d(eps_p) / eps_f(P), so that D_s is irreversible; for constant P
+                   this is D_s = eps_p / eps_f of eq. A5. Evaluating eq. A5 with the current P instead would heal damage
+                   whenever P (and with it eps_f) increases. */
+                const double p_bd = matBrittleDuctilePressure[mid];
+                if (p_bd > 0.0) {
+                    const double deps_p = (1.0 - mises_f) * sqrt(J2) / (2.0 * G_eff);
+                    const double eps_f = shearDamageFailureStrain(p.p[i], p_bd, matBrittlePlasticPressure[mid]);
+                    p.damage_shear[i] += deps_p / eps_f;
+                    if (p.damage_shear[i] > 1.0)
+                        p.damage_shear[i] = 1.0;
+                }
+# endif
+            }
         }
 
         // remember the plastic lowering factor for later usage

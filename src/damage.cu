@@ -63,21 +63,28 @@ __global__ void damageLimit(void)
         // set (DIM-root of) tensile damage
         p.d[i] = dmg;
 
+        // note: from here on 'dmg' is the total damage (above it's DIM-root of tensile damage)
+        dmg = pow(p.d[i], DIM);
 #if PALPHA_POROSITY
         if (p.damage_porjutzi[i] > 1.0) {
             p.damage_porjutzi[i] = 1.0;
         } else if (p.damage_porjutzi[i] < 0.0) {
             p.damage_porjutzi[i] = 0.0;
         }
-
-        // note: here 'dmg' is the total damage (above it's DIM-root of tensile damage)
-        dmg = pow(p.d[i], DIM) + pow(p.damage_porjutzi[i], DIM);
+        dmg += pow(p.damage_porjutzi[i], DIM);
+#endif
+#if SHEAR_DAMAGE
+        // shear damage (Collins et al. 2004) is added directly, as in iSALE
+        if (p.damage_shear[i] > 1.0) {
+            p.damage_shear[i] = 1.0;
+        } else if (p.damage_shear[i] < 0.0) {
+            p.damage_shear[i] = 0.0;
+        }
+        dmg += p.damage_shear[i];
+#endif
         if (dmg > 1.0)
             dmg = 1.0;
         p.damage_total[i] = dmg;
-#else
-        p.damage_total[i] = pow(dmg, DIM);
-#endif
     }
 }
 #endif  // FRAGMENTATION
