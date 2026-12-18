@@ -446,6 +446,13 @@ You need to set `COLLINS_PLASTICITY` in parameter.h (at compile time), and in th
                                                             (1-damage), but not beyond
                                                             -max(cohesion_damaged, tensile_pressure_limit)
 
+        eos.strain_weakening_eps        float   0.          optional, >= 0 (0 = off); strain weakening of the
+                                                            cohesion (Raducan et al. 2024): cohesion and
+                                                            cohesion_damaged are multiplied by
+                                                            max(0, 1 - eps_tot/strain_weakening_eps), eps_tot =
+                                                            total integrated strain (/total_integrated_strain);
+                                                            all plasticity models, also the negative-pressure cap
+
         eos.melt_energy                 float   0.          to use this you need to additionally set
                                                             COLLINS_PLASTICITY_INCLUDE_MELT_ENERGY
                                                             in parameter.h (see comments there)

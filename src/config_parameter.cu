@@ -95,6 +95,7 @@ double *matN_d;
 double *matCohesion_d;
 double *matCohesionDamaged_d;
 double *matTensilePressureLimit_d;
+double *matStrainWeakeningEps_d;
 #if MURDOCH_ENVELOPE
 double *matMurdochDtan_d;
 double *matMurdochSigmaH_d;
@@ -331,6 +332,7 @@ __constant__ double *matN;
 __constant__ double *matCohesion;
 __constant__ double *matCohesionDamaged;
 __constant__ double *matTensilePressureLimit;
+__constant__ double *matStrainWeakeningEps;
 #if MURDOCH_ENVELOPE
 __constant__ double *matMurdochDtan;      // tan(phi_0) - tan(phi_inf)
 __constant__ double *matMurdochSigmaH;    // sigma_h
@@ -536,6 +538,7 @@ void transferMaterialsToGPU()
         double *cohesion = (double*)calloc(numberOfElements, sizeof(double));
         double *cohesion_damaged = (double*)calloc(numberOfElements, sizeof(double));
         double *tensile_pressure_limit = (double*)calloc(numberOfElements, sizeof(double));
+        double *strain_weakening_eps = (double*)calloc(numberOfElements, sizeof(double));
 #if MURDOCH_ENVELOPE
         double *friction_angle_low_pressure = (double*)calloc(numberOfElements, sizeof(double));
         double *murdoch_sigma_h = (double*)calloc(numberOfElements, sizeof(double));
@@ -888,6 +891,14 @@ void transferMaterialsToGPU()
                 tensile_pressure_limit[ID] = 0.0;
             if (tensile_pressure_limit[ID] < 0.0) {
                 fprintf(stderr, "Error: tensile_pressure_limit must be >= 0 (a magnitude in Pa), material %d.\n", ID);
+                exit(1);
+            }
+            /* optional: strain weakening of the cohesion (Raducan et al. 2024): cohesion and cohesion_damaged decrease
+             * linearly with the total integrated strain and vanish at eps_tot = strain_weakening_eps; default 0 = off */
+            if (!config_setting_lookup_float(subset, "strain_weakening_eps", &strain_weakening_eps[ID]))
+                strain_weakening_eps[ID] = 0.0;
+            if (strain_weakening_eps[ID] < 0.0) {
+                fprintf(stderr, "Error: strain_weakening_eps must be >= 0 (0 = off), material %d.\n", ID);
                 exit(1);
             }
             /* internal friction: either as angle (friction_angle, in rad) or directly as coefficient
@@ -1298,6 +1309,7 @@ void transferMaterialsToGPU()
         cudaVerify(cudaMalloc((void **)&matCohesion_d, numberOfElements*sizeof(double)));
         cudaVerify(cudaMalloc((void **)&matCohesionDamaged_d, numberOfElements*sizeof(double)));
         cudaVerify(cudaMalloc((void **)&matTensilePressureLimit_d, numberOfElements*sizeof(double)));
+        cudaVerify(cudaMalloc((void **)&matStrainWeakeningEps_d, numberOfElements*sizeof(double)));
 #if MURDOCH_ENVELOPE
         cudaVerify(cudaMalloc((void **)&matMurdochDtan_d, numberOfElements*sizeof(double)));
         cudaVerify(cudaMalloc((void **)&matMurdochSigmaH_d, numberOfElements*sizeof(double)));
@@ -1416,6 +1428,7 @@ void transferMaterialsToGPU()
         cudaVerify(cudaMemcpy(matCohesion_d, cohesion, numberOfElements*sizeof(double), cudaMemcpyHostToDevice));
         cudaVerify(cudaMemcpy(matCohesionDamaged_d, cohesion_damaged, numberOfElements*sizeof(double), cudaMemcpyHostToDevice));
         cudaVerify(cudaMemcpy(matTensilePressureLimit_d, tensile_pressure_limit, numberOfElements*sizeof(double), cudaMemcpyHostToDevice));
+        cudaVerify(cudaMemcpy(matStrainWeakeningEps_d, strain_weakening_eps, numberOfElements*sizeof(double), cudaMemcpyHostToDevice));
 #if MURDOCH_ENVELOPE
         cudaVerify(cudaMemcpy(matMurdochDtan_d, murdoch_dtan, numberOfElements*sizeof(double), cudaMemcpyHostToDevice));
         cudaVerify(cudaMemcpy(matMurdochSigmaH_d, murdoch_sigma_h, numberOfElements*sizeof(double), cudaMemcpyHostToDevice));
@@ -1596,6 +1609,7 @@ void transferMaterialsToGPU()
         cudaVerify(cudaMemcpyToSymbol(matCohesion, &matCohesion_d, sizeof(void*)));
         cudaVerify(cudaMemcpyToSymbol(matCohesionDamaged, &matCohesionDamaged_d, sizeof(void*)));
         cudaVerify(cudaMemcpyToSymbol(matTensilePressureLimit, &matTensilePressureLimit_d, sizeof(void*)));
+        cudaVerify(cudaMemcpyToSymbol(matStrainWeakeningEps, &matStrainWeakeningEps_d, sizeof(void*)));
 #if MURDOCH_ENVELOPE
         cudaVerify(cudaMemcpyToSymbol(matMurdochDtan, &matMurdochDtan_d, sizeof(void*)));
         cudaVerify(cudaMemcpyToSymbol(matMurdochSigmaH, &matMurdochSigmaH_d, sizeof(void*)));
@@ -1679,6 +1693,9 @@ void transferMaterialsToGPU()
             if (tensile_pressure_limit[i] > 0.0)
                 fprintf(stdout, "    material %d: tensile_pressure_limit = %g Pa (damaged material holds tension down to -max(cohesion_damaged, tensile_pressure_limit))\n",
                         i, tensile_pressure_limit[i]);
+            if (strain_weakening_eps[i] > 0.0)
+                fprintf(stdout, "    material %d: strain_weakening_eps = %g (cohesion decreases linearly with the total integrated strain, zero at eps_tot = %g)\n",
+                        i, strain_weakening_eps[i], strain_weakening_eps[i]);
         }
 # if MURDOCH_ENVELOPE
         fprintf(stdout, "\nNonlinear failure envelope (MURDOCH_ENVELOPE, Murdoch et al. 2026), "
@@ -2050,6 +2067,7 @@ void transferMaterialsToGPU()
         free(cohesion);
         free(cohesion_damaged);
         free(tensile_pressure_limit);
+        free(strain_weakening_eps);
 #if MURDOCH_ENVELOPE
         free(friction_angle_low_pressure);
         free(murdoch_sigma_h);
@@ -2206,6 +2224,7 @@ void cleanupMaterials()
     cudaVerify(cudaFree(matCohesion_d));
     cudaVerify(cudaFree(matCohesionDamaged_d));
     cudaVerify(cudaFree(matTensilePressureLimit_d));
+    cudaVerify(cudaFree(matStrainWeakeningEps_d));
 #if MURDOCH_ENVELOPE
     cudaVerify(cudaFree(matMurdochDtan_d));
     cudaVerify(cudaFree(matMurdochSigmaH_d));

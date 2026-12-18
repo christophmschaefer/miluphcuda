@@ -256,10 +256,22 @@ __global__ void plasticityModel(void) {
         }
 #endif
 
+        // strain weakening of the cohesion (Raducan et al. 2024, Nat. Astron. 8, 445): the cohesion decreases linearly
+        // with the total integrated strain eps_tot and is lost for eps_tot >= strain_weakening_eps (material.cfg,
+        // default 0 = off); applied to the intact and the damaged cohesion, hence also to the negative-pressure cap
+        double sw_f = 1.0;
+        {
+            const double eps_c = matStrainWeakeningEps[p_rhs.materialId[i]];
+            if (eps_c > 0.0) {
+                sw_f = 1.0 - p.eps_tot[i] / eps_c;
+                if (sw_f < 0.0) sw_f = 0.0;
+            }
+        }
+
 #if MOHR_COULOMB_PLASTICITY
         // Mohr-Coulomb yield criterion
         // matInternalFriction = \mu = tan(matFrictionAngle)
-        y_0 = matCohesion[p_rhs.materialId[i]];
+        y_0 = matCohesion[p_rhs.materialId[i]] * sw_f;
 # if LOW_DENSITY_WEAKENING
         y_0 *= ldw_f;   // reduce cohesion (locally)
 # endif
@@ -290,7 +302,7 @@ __global__ void plasticityModel(void) {
 
 #elif DRUCKER_PRAGER_PLASTICITY
         A = B = 0.0;
-        y_0 = matCohesion[p_rhs.materialId[i]];
+        y_0 = matCohesion[p_rhs.materialId[i]] * sw_f;
 # if LOW_DENSITY_WEAKENING
         y_0 *= ldw_f;   // reduce cohesion (locally)
 # endif
@@ -331,7 +343,7 @@ __global__ void plasticityModel(void) {
         }
 
 #elif COLLINS_PLASTICITY
-        y_0 = matCohesion[p_rhs.materialId[i]];
+        y_0 = matCohesion[p_rhs.materialId[i]] * sw_f;
         y_M = matYieldStress[p_rhs.materialId[i]];
         mu_i = matInternalFriction[p_rhs.materialId[i]];
 
@@ -351,7 +363,7 @@ __global__ void plasticityModel(void) {
         }
 # endif
 # if FRAGMENTATION
-        y_0_d = matCohesionDamaged[p_rhs.materialId[i]];
+        y_0_d = matCohesionDamaged[p_rhs.materialId[i]] * sw_f;
 #  if LOW_DENSITY_WEAKENING
         // reduce damaged cohesion (locally)
         // intact cohesion is not affected by low-density weakening
@@ -413,7 +425,7 @@ __global__ void plasticityModel(void) {
 # else
         p_y = p.p[i];
 # endif
-        y_0 = matCohesion[p_rhs.materialId[i]];
+        y_0 = matCohesion[p_rhs.materialId[i]] * sw_f;
         y_M = matYieldStress[p_rhs.materialId[i]];
         mu_i = matInternalFriction[p_rhs.materialId[i]];
 
