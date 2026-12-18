@@ -19,8 +19,9 @@ integrates these equations with 2e5 steps (elastic predictor, radial return, dam
 `plasticityModel()`).
 
 Material (`reference.py`, `MAT`): granite-like Tillotson (rho_0 = 2680 kg/m^3, A = B = 18 GPa, Benz & Asphaug 1999),
-G = 10 GPa, Collins strength with Y_0 = 90 MPa, mu_i = 2, Y_M = 1.5 GPa, Y_0d = 0, mu_d = 0.8, and
-P_bd = 1.23 GPa, P_bp = 2.35 GPa. The cases (P0 in GPa) cover the regimes of eps_f(P); total strain
+G = 10 GPa, and the strength and shear damage parameters of Collins et al. (2004), Table A1: Y_0 = 90 MPa, mu_i = 2,
+Y_M = 1.5 GPa, mu_d = 0.8 (Y_0d = 0, eq. A3), P_bd = 1.23 GPa, P_bp = 2.35 GPa. With these, P_bd is the pressure where
+Y_d = Y_i and P_bp the one where P = 2 Y_i. The cases (P0 in GPa) cover the regimes of eps_f(P); total strain
 epsdot t_end = 0.2:
 
 | case | P0  | eps_f(P0) | Y_i(P0) [GPa] | Y_d(P0) [GPa] | strain at yield | P(t_end) [GPa] | eps_p(t_end) | D_s(t_end) |
@@ -33,7 +34,9 @@ epsdot t_end = 0.2:
 
 In p0.0 and p0.6 the damage softens the material (Y drops from Y_i towards Y_d = mu_d P); from p1.8 on, Y_d > Y_i and
 the damage has no effect on Y (semi-brittle and plastic regime, Collins et al. 2004), the test then checks only the
-accumulation. In p1.8 the pressure crosses P_bp during the run.
+accumulation. In p1.8 the pressure crosses P_bp during the run. p0.6 corresponds to the single-cell simple-shear run of
+Collins et al. (2004, Fig. 5): stress peak, decline of the yield strength with the damage, D = 1 at
+eps_p = eps_f, then frictional strength (here G is smaller, the peak is at 0.038 instead of 0.01).
 
 ## Set-up
 

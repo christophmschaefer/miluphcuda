@@ -562,9 +562,10 @@ __global__ void plasticityModel(void) {
                 /* Shear damage, Collins et al. (2004, eqs. A5-A7): D_s grows with the plastic strain measured as in
                    Collins/iSALE by the second invariant, sqrt(J2) of the plastic strain increment,
                        d(eps_p) = (1 - f) sqrt(J2_trial) / (2 G_eff) = sqrt(3)/2 d(ep).
-                   Accumulated incrementally, dD_s = d(eps_p) / eps_f(P), so that D_s is irreversible; for constant P
-                   this is D_s = eps_p / eps_f of eq. A5. Evaluating eq. A5 with the current P instead would heal damage
-                   whenever P (and with it eps_f) increases. */
+                   Accumulated incrementally, dD_s = d(eps_p) / eps_f(P), as in the algorithm of their appendix (the
+                   plastic strain of the step divided by eps_f at the current pressure), so that D_s is irreversible;
+                   for constant P this is D_s = eps_p / eps_f of eq. A5. Evaluating eq. A5 with the current P instead
+                   would heal damage whenever P (and with it eps_f) increases, which is not intended. */
                 const double p_bd = matBrittleDuctilePressure[mid];
                 if (p_bd > 0.0) {
                     const double deps_p = (1.0 - mises_f) * sqrt(J2) / (2.0 * G_eff);

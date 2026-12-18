@@ -25,8 +25,8 @@ import math
 
 import numpy as np
 
-# granite-like material (Tillotson: Benz & Asphaug 1999, granite), Collins strength and shear damage parameters of
-# the order of those of Collins et al. (2004); cohesion_damaged = 0
+# granite-like material (Tillotson: Benz & Asphaug 1999, granite), strength and shear damage parameters of Collins
+# et al. (2004), Table A1 (Y_0, Y_M, mu_i, mu_d, P_bd, P_bp); cohesion_damaged = 0 as in their eq. A3
 MAT = dict(rho_0=2680.0, A=1.8e10, B=1.8e10, E_0=1.6e7, E_iv=3.5e6, E_cv=1.8e7, a=0.5, b=1.3, alpha=5.0, beta=5.0,
            G=1.0e10, K=1.8e10, Y_0=9.0e7, mu_i=2.0, Y_M=1.5e9, Y_0d=0.0, mu_d=0.8, P_bd=1.23e9, P_bp=2.35e9)
 

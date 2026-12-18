@@ -243,7 +243,8 @@
 //              eps_f(P): 0.01 for P <= 0, linear to 0.05 at P_bd, to 0.1 at P_bp, to 1 at 2 P_bp, and 1 above
 //              damage = tensile (Grady-Kipp) [+ porous] + D_s, limited to 1
 //       P_bd and P_bp are set per material in material.cfg (eos group): brittle_ductile_pressure,
-//       brittle_plastic_pressure (in Pa); default 0 = no shear damage for this material.
+//       brittle_plastic_pressure (in Pa); default 0 = no shear damage for this material. In Collins et al. (2004),
+//       P_bd is the pressure where Y_d = Y_i (end of the brittle regime) and P_bp the one where P = 2 Y_i.
 #define SHEAR_DAMAGE 0
 
 //   (5) Simplified version of COLLINS_PLASTICITY, which uses only the Lundborg strength representation (Y_i above).
