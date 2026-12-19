@@ -13,6 +13,14 @@ time:
     D_tot      largest |/damage_total - min(1, D_s)| (total damage = shear damage here)
 The stress scale is max(P_ref, sqrt(J2)_ref, Y_0). PASS or FAIL against TOL, for the largest error over all outputs.
 
+Since an error in P (density or energy) propagates into eps_f and Y, the constitutive model is also checked on the
+SPH state itself, independent of the reference (TOL_SELF):
+    D_self     D_s integrated from the SPH output, sum of d(eps_p) / eps_f(P) with d(eps_p) = sqrt(3)/2 d(ep) and P
+               at the interval midpoint, compared with /damage_shear (coarse: one interval per output)
+    Y_self     sqrt(J2) vs. Y(P, D) of the SPH state, where the material is plastic (ep grows)
+    EOS        P_Tillotson(rho, e) of the SPH state vs. /p
+and the drift of the state is reported: mean rho/rho_0 - 1 and e vs. e_ref (heating from the plastic work only).
+
 usage: ./compare.py [--plot shear_damage.png] run_dir [run_dir ...]
 """
 import argparse
@@ -27,6 +35,7 @@ import numpy as np
 import reference as ref
 
 TOL = dict(D=0.02, spread=0.02, sqrtJ2=0.02, P=0.01, ep=0.03, rho=1e-3, D_t=1e-12, D_tot=1e-12)
+TOL_SELF = dict(D_self=0.03, Y_self=0.02, EOS=1e-3)
 EP_FLOOR = 2e-3     # absolute floor of the ep error
 
 
@@ -57,6 +66,7 @@ def read_output(fn, setup):
                    P=f["p"][()][sel],
                    ep=f["total_plastic_strain"][()][sel],
                    rho=f["rho"][()][sel],
+                   e=f["e"][()][sel],
                    D_t=f["DIM_root_of_damage_tensile"][()][sel],
                    D_tot=f["damage_total"][()][sel])
     return out
@@ -75,7 +85,9 @@ def compare_run(d):
     print("%11s %5s | %8s %8s %8s | %10s %10s %7s | %10s %7s | %8s %8s %7s"
           % ("t", "n", "D_s", "D_s ref", "spread", "sqrtJ2", "ref", "err", "P", "err", "ep", "ref", "err"))
     err = {k: 0.0 for k in TOL}
+    err_self = {k: 0.0 for k in TOL_SELF}
     series = []
+    drift = []
     for fn in files:
         o = read_output(fn, setup)
         if o["n"] == 0:
@@ -93,16 +105,52 @@ def compare_run(d):
                  D_tot=np.abs(o["D_tot"] - np.minimum(1.0, o["D"])).max())
         for k in err:
             err[k] = max(err[k], e[k])
+        P_eos = np.mean([ref.tillotson(rho, en) for rho, en in zip(o["rho"], o["e"])])
+        err_self["EOS"] = max(err_self["EOS"], abs(P_eos - o["P"].mean()) / scale)
+        drift.append((o["t"], o["rho"].mean() / setup["rho"] - 1.0, o["e"].mean(), r["e"]))
         print("%11.4e %5d | %8.5f %8.5f %8.1e | %10.4e %10.4e %7.1e | %10.4e %7.1e | %8.5f %8.5f %7.1e"
               % (o["t"], o["n"], o["D"].mean(), r["D"], e["spread"], o["sqrtJ2"].mean(), r["sqrtJ2"], e["sqrtJ2"],
                  o["P"].mean(), e["P"], o["ep"].mean(), r["ep"], e["ep"]))
         series.append((o["t"], o["D"].mean(), o["sqrtJ2"].mean(), o["P"].mean(), o["ep"].mean()))
-    ok = True
+
+    # drift of the state: density and energy
+    print("%11s | %12s | %11s %11s %7s" % ("t", "rho/rho0-1", "e", "e ref", "e/e_ref"))
+    for t, dr, en, er in drift:
+        print("%11.4e | %12.4e | %11.4e %11.4e %7.3f" % (t, dr, en, er, en / er if er > 0.0 else float("nan")))
+
+    # constitutive model on the SPH state itself
+    s = np.array(series)
+    if len(s):
+        t, D, sj2, P, ep = (np.concatenate(([0.0], s[:, k])) for k in range(5))
+        P[0] = P0
+        D_self = np.concatenate(([0.0], np.cumsum(
+            0.5 * math.sqrt(3.0) * np.diff(ep) / np.array([ref.failure_strain(0.5 * (P[k] + P[k + 1]))
+                                                           for k in range(len(P) - 1)]))))
+        D_self = np.minimum(D_self, 1.0)
+        print("%11s | %8s %8s | %10s %10s" % ("t", "D_s", "D_self", "sqrtJ2", "Y(P,D)"))
+        for k in range(1, len(t)):
+            y = ref.yield_strength(P[k], D[k])
+            plastic = ep[k] > ep[k - 1] + 1e-12
+            err_self["D_self"] = max(err_self["D_self"], abs(D_self[k] - D[k]))
+            if plastic:
+                err_self["Y_self"] = max(err_self["Y_self"], abs(sj2[k] - y) / max(P[k], y, ref.MAT["Y_0"]))
+            print("%11.4e | %8.5f %8.5f | %10.4e %10.4e%s" % (t[k], D[k], D_self[k], sj2[k], y,
+                                                             "" if plastic else "   (elastic)"))
+
+    ok = ok_self = True
+    print("  against the reference:")
     for k in TOL:
         passed = err[k] <= TOL[k]
         ok &= passed
         print("    %-7s max. error %9.3e   tolerance %7.1e   %s" % (k, err[k], TOL[k], "PASS" if passed else "FAIL"))
-    print("%s: %s" % (d, "PASS" if ok else "FAIL"))
+    print("  constitutive model on the SPH state:")
+    for k in TOL_SELF:
+        passed = err_self[k] <= TOL_SELF[k]
+        ok_self &= passed
+        print("    %-7s max. error %9.3e   tolerance %7.1e   %s" % (k, err_self[k], TOL_SELF[k],
+                                                                     "PASS" if passed else "FAIL"))
+    print("%s: reference %s, constitutive model %s" % (d, "PASS" if ok else "FAIL", "PASS" if ok_self else "FAIL"))
+    ok &= ok_self
     return dict(setup=setup, sol=sol, series=np.array(series), ok=ok)
 
 

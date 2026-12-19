@@ -75,6 +75,11 @@ PASS or FAIL for the largest errors against the tolerances `TOL` (preliminary: 0
 2 % for sqrt(J2) and 1 % for P relative to max(P, sqrt(J2), Y_0), 3 % for ep with a floor of 2e-3, 1e-3 for the
 density). Note that a run in which the damage simply does not grow fails in all cases with D_s(t_end) > 0.02.
 
+Since a drift of the pressure (density or energy) changes eps_f(P) and Y(P, D), `compare.py` also checks the
+constitutive model on the SPH state itself: D_s integrated from the output, sum of sqrt(3)/2 d(ep) / eps_f(P), against
+/damage_shear; sqrt(J2) against Y(P, D) of the SPH state where the material is plastic; P_Tillotson(rho, e) against
+/p. It prints the drift of the state (rho/rho_0 - 1, e vs. e_ref) to locate a pressure error.
+
 ## Results
 
 Not run yet (patches compile-tested only, nvcc 12.0, sm_61).
