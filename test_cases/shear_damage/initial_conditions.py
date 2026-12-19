@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Initial conditions of the shear damage test (3D): a cube in homogeneous isochoric pure shear.
+"""Initial conditions of the shear damage test (3D): a cube in homogeneous pure shear.
 
 Cube [-L, L]^3 on a cubic lattice with spacing --dx, pre-compressed to the density with P_Tillotson(rho, 0) = P0 of
-the case (reference.CASES), e = 0, S = 0, velocity v = epsdot (x, -y, 0). The free surfaces send release waves into
-the cube; the material within --rc of the centre stays in the homogeneous state of reference.py until the fastest
+the case (reference.CASES), e = 0, S = 0, velocity v = epsdot (x, -y, 0), which the particles keep: the flow is
+isochoric only at t = 0, the density rises as 1/((1 + epsdot t)(1 - epsdot t)). The free surfaces send release waves
+into the cube; the material within --rc of the centre stays in the homogeneous state of reference.py until the fastest
 (elastic longitudinal) wave arrives. The run ends before that, at t_end = (L - rc) / (SAFETY c_L), and epsdot is
 chosen such that epsdot t_end = reference.EPS_TOTAL.
 
@@ -22,7 +23,7 @@ import numpy as np
 
 import reference as ref
 
-SAFETY = 1.25
+SAFETY = 1.5
 
 MATERIAL_CFG = """# miluphcuda material config of test_cases/shear_damage (see reference.py)
 materials = (

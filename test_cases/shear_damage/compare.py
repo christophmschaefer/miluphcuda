@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
 """Compares runs of the shear damage test with the material-point reference solution (reference.py).
 
-For every HDF5 output of a run directory, the particles of the central cube (initially |x|, |y|, |z| <= rc, moved
-with the homogeneous flow x = x0 exp(epsdot t), y = y0 exp(-epsdot t)) are compared with the reference at the same
-time:
+For every HDF5 output of a run directory with t > 0 (the output at t = 0 is written before the first rhs, /p is not
+set there), the particles of the central cube (initially |x|, |y|, |z| <= rc, moved with the homogeneous flow
+x = x0 (1 + epsdot t), y = y0 (1 - epsdot t)) are compared with the reference at the same time:
     D_s        mean of /damage_shear (absolute error) and its spread max - min in the cube (homogeneity)
     sqrt(J2)   mean of sqrt(S:S/2) from /deviatoric_stress (error relative to the stress scale, see below)
     P          mean of /p (error relative to the stress scale)
     ep         mean of /total_plastic_strain, von Mises equivalent = 2/sqrt(3) eps_p (relative, with a floor)
-    rho        largest relative change of /rho in the cube (the flow is isochoric)
+    rho        largest |rho/rho_ref - 1| in the cube (rho_ref = rho(0) / ((1 + epsdot t)(1 - epsdot t)))
     D_t        largest DIM_root_of_damage_tensile (the flaws must never activate)
     D_tot      largest |/damage_total - min(1, D_s)| (total damage = shear damage here)
-The stress scale is max(P_ref, sqrt(J2)_ref, Y_0). PASS or FAIL against TOL, for the largest error over all outputs.
+The stress errors are relative to max(P_ref, sqrt(J2)_ref, Y_0) + A TOL["rho"] / TOL["P"]: the floor is the pressure
+error A TOL["rho"] that a density error at the tolerance causes (it matters in p0.0, where P stays small).
+PASS or FAIL against TOL, for the largest error over all outputs.
 
 Since an error in P (density or energy) propagates into eps_f and Y, the constitutive model is also checked on the
 SPH state itself, independent of the reference (TOL_SELF):
@@ -19,7 +21,7 @@ SPH state itself, independent of the reference (TOL_SELF):
                at the interval midpoint, compared with /damage_shear (coarse: one interval per output)
     Y_self     sqrt(J2) vs. Y(P, D) of the SPH state, where the material is plastic (ep grows)
     EOS        P_Tillotson(rho, e) of the SPH state vs. /p
-and the drift of the state is reported: mean rho/rho_0 - 1 and e vs. e_ref (heating from the plastic work only).
+and the state is reported: mean rho/rho_ref - 1 and e vs. e_ref.
 
 usage: ./compare.py [--plot shear_damage.png] run_dir [run_dir ...]
 """
@@ -57,7 +59,8 @@ def read_output(fn, setup):
         x = f["x"][()]
         ed = setup["epsdot"]
         rc = setup["rc"] * (1.0 + 1e-9)
-        sel = ((np.abs(x[:, 0]) <= rc * math.exp(ed * t)) & (np.abs(x[:, 1]) <= rc * math.exp(-ed * t))
+        sx, sy = ref.stretch(ed, t)
+        sel = ((np.abs(x[:, 0]) <= rc * sx) & (np.abs(x[:, 1]) <= rc * sy)
                & (np.abs(x[:, 2]) <= rc))
         S = f["deviatoric_stress"][()][sel].reshape(-1, 3, 3)
         out = dict(t=t, n=int(sel.sum()),
@@ -90,31 +93,33 @@ def compare_run(d):
     drift = []
     for fn in files:
         o = read_output(fn, setup)
+        if o["t"] <= 0.0:
+            continue
         if o["n"] == 0:
             print("%s: no particles in the central cube" % fn)
             continue
         r = {k: float(v[0]) for k, v in ref.interpolate(sol, np.array([o["t"]])).items()}
-        scale = max(r["P"], r["sqrtJ2"], ref.MAT["Y_0"])
+        scale = max(r["P"], r["sqrtJ2"], ref.MAT["Y_0"]) + ref.MAT["A"] * TOL["rho"] / TOL["P"]
         e = dict(D=abs(o["D"].mean() - r["D"]),
                  spread=o["D"].max() - o["D"].min(),
                  sqrtJ2=abs(o["sqrtJ2"].mean() - r["sqrtJ2"]) / scale,
                  P=abs(o["P"].mean() - r["P"]) / scale,
                  ep=abs(o["ep"].mean() - r["ep"]) / max(r["ep"], EP_FLOOR / TOL["ep"]),
-                 rho=np.abs(o["rho"] / setup["rho"] - 1.0).max(),
+                 rho=np.abs(o["rho"] / r["rho"] - 1.0).max(),
                  D_t=np.abs(o["D_t"]).max(),
                  D_tot=np.abs(o["D_tot"] - np.minimum(1.0, o["D"])).max())
         for k in err:
             err[k] = max(err[k], e[k])
         P_eos = np.mean([ref.tillotson(rho, en) for rho, en in zip(o["rho"], o["e"])])
         err_self["EOS"] = max(err_self["EOS"], abs(P_eos - o["P"].mean()) / scale)
-        drift.append((o["t"], o["rho"].mean() / setup["rho"] - 1.0, o["e"].mean(), r["e"]))
+        drift.append((o["t"], o["rho"].mean() / r["rho"] - 1.0, o["e"].mean(), r["e"]))
         print("%11.4e %5d | %8.5f %8.5f %8.1e | %10.4e %10.4e %7.1e | %10.4e %7.1e | %8.5f %8.5f %7.1e"
               % (o["t"], o["n"], o["D"].mean(), r["D"], e["spread"], o["sqrtJ2"].mean(), r["sqrtJ2"], e["sqrtJ2"],
                  o["P"].mean(), e["P"], o["ep"].mean(), r["ep"], e["ep"]))
         series.append((o["t"], o["D"].mean(), o["sqrtJ2"].mean(), o["P"].mean(), o["ep"].mean()))
 
     # drift of the state: density and energy
-    print("%11s | %12s | %11s %11s %7s" % ("t", "rho/rho0-1", "e", "e ref", "e/e_ref"))
+    print("%11s | %12s | %11s %11s %7s" % ("t", "rho/rho_ref-1", "e", "e ref", "e/e_ref"))
     for t, dr, en, er in drift:
         print("%11.4e | %12.4e | %11.4e %11.4e %7.3f" % (t, dr, en, er, en / er if er > 0.0 else float("nan")))
 

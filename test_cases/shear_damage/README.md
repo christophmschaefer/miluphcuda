@@ -3,20 +3,21 @@
 This test checks the shear damage of Collins et al. (2004) (`SHEAR_DAMAGE` with `COLLINS_PLASTICITY` and
 `FRAGMENTATION`): the accumulation dD_s = d(eps_p)/eps_f(P) from the radial-return plastic strain, the pressure
 dependence of the plastic strain at failure eps_f(P), and the feedback of the damage on the yield strength,
-Y = min((1-D) Y_i + D Y_d, Y_i). It compares the SPH solution in the interior of a cube in homogeneous isochoric pure
-shear with the solution of the same constitutive model for one material point (`reference.py`).
+Y = min((1-D) Y_i + D Y_d, Y_i). It compares the SPH solution in the interior of a cube in homogeneous pure shear with
+the solution of the same constitutive model for one material point (`reference.py`).
 
 ## Physics and reference solution
 
 The cube is pre-compressed to a pressure P0 (Tillotson, e = 0) and starts with the velocity field
-v = epsdot (x, -y, 0). The strain rate tensor diag(epsdot, -epsdot, 0) is deviatoric and free of rotation: the density
-stays constant, the deviator is S = s diag(1, -1, 0) with sqrt(J2) = |s|, and the state is homogeneous until the
-release waves from the free surfaces arrive. Elastic loading ds/dt = 2 G epsdot up to Y(P, D), then plastic flow with
-the plastic strain eps_p (sqrt(J2) of the plastic strain tensor, as in Collins/iSALE; the output
-/total_plastic_strain is the von Mises equivalent ep = 2/sqrt(3) eps_p). The pressure rises by the plastic work
-(de/dt = 2 s epsdot / rho, thermal term of the Tillotson EOS), so eps_f(P) changes during the run. `reference.py`
-integrates these equations with 2e5 steps (elastic predictor, radial return, damage increment, as in
-`plasticityModel()`).
+v = epsdot (x0, -y0, 0). The stress is uniform, so the particles keep their velocities, x = x0 (1 + epsdot t),
+y = y0 (1 - epsdot t): the flow is isochoric only at t = 0, the velocity gradient is
+L = diag(epsdot/(1 + epsdot t), -epsdot/(1 - epsdot t), 0), and the density rises as 1/((1 + epsdot t)(1 - epsdot t)),
+by 4 % at epsdot t = 0.2. The state stays homogeneous and free of rotation until the release waves from the free
+surfaces arrive. Elastic loading dS/dt = 2 G d (d deviatoric part of L) up to Y(P, D), then plastic flow with the
+plastic strain eps_p (sqrt(J2) of the plastic strain, Collins et al. 2004 eq. A7; the output /total_plastic_strain is
+the von Mises equivalent ep = 2/sqrt(3) eps_p). The pressure rises by the compression and by the plastic work
+(de/dt = (-P tr L + S:d)/rho), so eps_f(P) changes during the run. `reference.py` integrates these equations with 2e5
+steps (elastic predictor, radial return, damage increment, as in `plasticityModel()`).
 
 Material (`reference.py`, `MAT`): granite-like Tillotson (rho_0 = 2680 kg/m^3, A = B = 18 GPa, Benz & Asphaug 1999),
 G = 10 GPa, and the strength and shear damage parameters of Collins et al. (2004), Table A1: Y_0 = 90 MPa, mu_i = 2,
@@ -26,17 +27,18 @@ epsdot t_end = 0.2:
 
 | case | P0  | eps_f(P0) | Y_i(P0) [GPa] | Y_d(P0) [GPa] | strain at yield | P(t_end) [GPa] | eps_p(t_end) | D_s(t_end) |
 |------|-----|-----------|---------------|---------------|-----------------|----------------|--------------|------------|
-| p0.0 | 0   | 0.01      | 0.09          | 0             | 0.0046          | 0.003          | 0.20         | 1          |
-| p0.6 | 0.6 | 0.0295    | 0.738         | 0.48          | 0.038           | 1.05           | 0.158        | 1          |
-| p1.8 | 1.8 | 0.0754    | 1.103         | 1.10 (= Y_i)  | 0.056           | 2.51           | 0.140        | 1          |
-| p3.5 | 3.5 | 0.540     | 1.264         | 1.26 (= Y_i)  | 0.064           | 4.27           | 0.135        | 0.19       |
-| p6.0 | 6   | 1         | 1.352         | 1.35 (= Y_i)  | 0.068           | 6.81           | 0.132        | 0.132      |
+| p0.0 | 0   | 0.01      | 0.09          | 0             | 0.0046          | 1.00           | 0.163        | 1          |
+| p0.6 | 0.6 | 0.0295    | 0.738         | 0.48          | 0.039           | 2.17           | 0.145        | 1          |
+| p1.8 | 1.8 | 0.0754    | 1.103         | 1.10 (= Y_i)  | 0.057           | 3.78           | 0.139        | 0.80       |
+| p3.5 | 3.5 | 0.540     | 1.264         | 1.26 (= Y_i)  | 0.064           | 5.88           | 0.136        | 0.154      |
+| p6.0 | 6   | 1         | 1.352         | 1.35 (= Y_i)  | 0.068           | 8.91           | 0.133        | 0.133      |
 
 In p0.0 and p0.6 the damage softens the material (Y drops from Y_i towards Y_d = mu_d P); from p1.8 on, Y_d > Y_i and
 the damage has no effect on Y (semi-brittle and plastic regime, Collins et al. 2004), the test then checks only the
-accumulation. In p1.8 the pressure crosses P_bp during the run. p0.6 corresponds to the single-cell simple-shear run of
-Collins et al. (2004, Fig. 5): stress peak, decline of the yield strength with the damage, D = 1 at
-eps_p = eps_f, then frictional strength (here G is smaller, the peak is at 0.038 instead of 0.01).
+accumulation. In p1.8 the pressure crosses P_bp during the run; in p0.0 the compression raises P to 1 GPa, after
+D_s = 1 the strength is Y_d = mu_d P. p0.6 corresponds to the single-cell simple-shear run of Collins et al.
+(2004, Fig. 5): stress peak, decline of the yield strength with the damage, D = 1 at
+eps_p = eps_f, then frictional strength (here G is smaller, the peak is at 0.039 instead of 0.01).
 
 ## Set-up
 
@@ -48,8 +50,10 @@ correction as in the default). It fails if a switch is not found.
 density for P0, e = 0, S = 0, one flaw per particle with an activation threshold of 1e10 (no tensile damage),
 artificial viscosity off (homogeneous flow without shocks; the linear term would act as a viscous stress along the
 compressive y direction). The central cube |x|, |y|, |z| <= 0.25 m (`--rc`) is checked; the run ends before the
-elastic release waves from the surfaces can reach it, t_end = (L - rc)/(1.25 c_L), and epsdot = 0.2/t_end
-(about 1150 to 1260 1/s, edge velocities about 1.2 km/s).
+elastic release waves from the surfaces can reach it, t_end = (L - rc)/(1.5 c_L), and epsdot = 0.2/t_end
+(about 1370 to 1510 1/s, edge velocities about 1.4 to 1.5 km/s). c_L is taken at the initial state; the factor 1.5
+covers the faster waves in the later, more compressed and heated state (with 1.25, the release reached the central cube
+in p6.0 during the last outputs).
 
 The time step is limited to t_end/NSTEPS (`-M`, default NSTEPS = 4000): the plastic strain and the damage are
 accumulated once per step, which is first order in dt. With 1000 steps, the material-point scheme itself deviates
@@ -68,12 +72,18 @@ CASE=p0.0 NSTEPS=10000 ./run.sh
 ./reference.py --case p0.6                        # the reference solution alone
 ```
 
-`compare.py` compares every output with the reference at the same time: in the central cube (moved with the flow),
-the means of /damage_shear, sqrt(J2) from /deviatoric_stress, /p and /total_plastic_strain, the spread of the damage,
-the change of the density, the tensile damage (must stay 0) and /damage_total (must equal min(1, D_s)). It prints
-PASS or FAIL for the largest errors against the tolerances `TOL` (preliminary: 0.02 absolute for D_s and its spread,
-2 % for sqrt(J2) and 1 % for P relative to max(P, sqrt(J2), Y_0), 3 % for ep with a floor of 2e-3, 1e-3 for the
-density). Note that a run in which the damage simply does not grow fails in all cases with D_s(t_end) > 0.02.
+`compare.py` compares every output with t > 0 with the reference at the same time (the output at t = 0 is written
+before the first rhs, /p is not set there): in the central cube (moved with the flow), the means of /damage_shear,
+sqrt(J2) from /deviatoric_stress, /p and /total_plastic_strain, the spread of the damage, the density against
+rho_ref(t), the tensile damage (must stay 0) and /damage_total (must equal min(1, D_s)). It prints PASS or FAIL for the
+largest errors against the tolerances `TOL` (preliminary: 0.02 absolute for D_s and its spread; 2 % for sqrt(J2) and
+1 % for P relative to max(P, sqrt(J2), Y_0), plus the pressure error A 1e-3 of a density error at the tolerance;
+3 % for ep with a floor of 2e-3; 1e-3 for rho/rho_ref). Note that a run in which the damage simply does not grow fails
+in all cases with D_s(t_end) > 0.02.
+
+The continuity equation uses the raw kernel gradient (TENSORIAL_CORRECTION_FOR_DRHODT 0). On the cubic lattice it
+under-estimates the (small, second-order) compression rate by about 5 %: rho/rho_ref - 1 reaches about -5e-4, which
+gives pressure errors of 1e7 Pa (5 % in p0.0, < 1.5 % in the other cases).
 
 Since a drift of the pressure (density or energy) changes eps_f(P) and Y(P, D), `compare.py` also checks the
 constitutive model on the SPH state itself: D_s integrated from the output, sum of sqrt(3)/2 d(ep) / eps_f(P), against

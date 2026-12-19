@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 """Reference solution of the shear damage test (SHEAR_DAMAGE, Collins et al. 2004): one material point.
 
-Homogeneous isochoric pure shear, v = epsdot (x, -y, 0), of granite-like material pre-compressed to the pressure P0
-(Tillotson, e = 0). The strain rate tensor diag(epsdot, -epsdot, 0) is deviatoric and has no rotation, so the density
-stays constant and the deviator is S = s diag(1, -1, 0), with sqrt(J2) = |s|. The model equations, as implemented in
-miluphcuda (COLLINS_PLASTICITY, FRAGMENTATION, SHEAR_DAMAGE, no tensile damage since the flaws never activate):
+Homogeneous pure shear of granite-like material pre-compressed to the pressure P0 (Tillotson, e = 0), with the initial
+velocity v = epsdot (x0, -y0, 0). The stress is uniform, so the particles keep their velocities:
+x = x0 (1 + epsdot t), y = y0 (1 - epsdot t), z = z0. The flow is therefore isochoric only at t = 0:
 
-    ds/dt = 2 G epsdot                   elastic, while |s| < Y(P, D)
-    s = Y(P, D)                          plastic (radial return), plastic strain rate tensor
-                                         (epsdot - ds/dt / 2G) diag(1, -1, 0)
-    d(eps_p)/dt = epsdot - (dY/dt)/2G    plastic strain as sqrt(J2) of the plastic strain tensor (Collins)
-    d(ep)/dt = 2/sqrt(3) d(eps_p)/dt     von Mises equivalent plastic strain (/total_plastic_strain)
-    dD/dt = d(eps_p)/dt / eps_f(P)       shear damage
-    de/dt = 2 s epsdot / rho             plastic and elastic work, no compression work (isochoric)
+    L = diag(epsdot/(1 + epsdot t), -epsdot/(1 - epsdot t), 0),   rho = rho(0) / ((1 + epsdot t)(1 - epsdot t))
+
+(4 % compression at epsdot t = 0.2). The model equations, as implemented in miluphcuda (COLLINS_PLASTICITY,
+FRAGMENTATION, SHEAR_DAMAGE, no tensile damage since the flaws never activate), with d = L - tr(L)/3 I:
+
+    dS/dt = 2 G d                        elastic predictor (no rotation), S = diag(Sxx, Syy, Szz)
+    S <- f S,  f = min(1, Y/sqrt(J2))    radial return, J2 = S:S/2
+    d(eps_p) = (1-f) sqrt(J2) / (2G)     plastic strain as sqrt(J2) of the plastic strain increment (Collins eq. A7)
+    d(ep) = 2/sqrt(3) d(eps_p)           von Mises equivalent plastic strain (/total_plastic_strain)
+    dD = d(eps_p) / eps_f(P)             shear damage
+    de/dt = (-P tr(L) + S:d) / rho       compression work and deviatoric work
     P = P_Tillotson(rho, e)              compressed form (rho >= rho_0)
     Y = min((1-D) Y_i + D Y_d, Y_i),  Y_i = Y_0 + mu_i P / (1 + mu_i P / (Y_M - Y_0)),  Y_d = Y_0d + mu_d P
 
@@ -94,37 +97,55 @@ def failure_strain(P, m=MAT):
     return 1.0
 
 
+def stretch(epsdot, t):
+    """stretch factors of x and y, x = x0 (1 + epsdot t), y = y0 (1 - epsdot t)"""
+    return 1.0 + epsdot * t, 1.0 - epsdot * t
+
+
+def density(P0, epsdot, t, m=MAT):
+    sx, sy = stretch(epsdot, t)
+    return m["rho_0"] * (1.0 + compression(P0, m)) / (sx * sy)
+
+
 def solve(P0, epsdot, t_end, nsteps=200000, m=MAT):
-    """material point solution; returns dict of arrays t, sqrtJ2, P, e, D, eps_p, ep (nsteps+1 entries)"""
-    rho = m["rho_0"] * (1.0 + compression(P0, m))
+    """material point solution; returns dict of arrays t, rho, sqrtJ2, P, e, D, eps_p, ep (nsteps+1 entries)"""
     G = m["G"]
     dt = t_end / nsteps
-    s = e = D = eps_p = 0.0
-    out = {k: np.empty(nsteps + 1) for k in ("t", "sqrtJ2", "P", "e", "D", "eps_p", "ep")}
+    S = np.zeros(3)
+    e = D = eps_p = 0.0
+    rho = density(P0, epsdot, 0.0, m)
+    P = tillotson(rho, e, m)
+    out = {k: np.empty(nsteps + 1) for k in ("t", "rho", "sqrtJ2", "P", "e", "D", "eps_p", "ep")}
 
-    def store(k, P):
+    def store(k):
         out["t"][k] = k * dt
-        out["sqrtJ2"][k] = abs(s)
+        out["rho"][k] = rho
+        out["sqrtJ2"][k] = math.sqrt(0.5 * np.dot(S, S))
         out["P"][k] = P
         out["e"][k] = e
         out["D"][k] = D
         out["eps_p"][k] = eps_p
         out["ep"][k] = 2.0 / math.sqrt(3.0) * eps_p
 
-    store(0, tillotson(rho, e, m))
+    store(0)
     for k in range(1, nsteps + 1):
-        e += 2.0 * s * epsdot / rho * dt
+        sx, sy = stretch(epsdot, (k - 0.5) * dt)
+        L = np.array([epsdot / sx, -epsdot / sy, 0.0])
+        trL = L.sum()
+        d = L - trL / 3.0
+        e += (-P * trL + np.dot(S, d)) / rho * dt
+        rho = density(P0, epsdot, k * dt, m)
         P = tillotson(rho, e, m)
         y = yield_strength(P, D, m)
-        s_trial = s + 2.0 * G * epsdot * dt
-        if abs(s_trial) > y:
-            deps = (abs(s_trial) - y) / (2.0 * G)
-            s = math.copysign(y, s_trial)
+        S = S + 2.0 * G * d * dt
+        sqrtJ2 = math.sqrt(0.5 * np.dot(S, S))
+        if sqrtJ2 > y:
+            f = y / sqrtJ2
+            deps = (1.0 - f) * sqrtJ2 / (2.0 * G)
+            S *= f
             eps_p += deps
             D = min(1.0, D + deps / failure_strain(P, m))
-        else:
-            s = s_trial
-        store(k, P)
+        store(k)
     return out
 
 
@@ -148,10 +169,10 @@ def main():
           % (a.case, P0, rho, failure_strain(P0), yield_strength(P0, 0.0), yield_strength(P0, 1.0)))
     t = np.linspace(0.0, t_end, a.nout + 1)
     r = interpolate(sol, t)
-    print("%12s %12s %12s %12s %12s %12s" % ("t", "sqrt(J2)", "P", "eps_p", "ep", "D_s"))
+    print("%12s %12s %12s %12s %12s %12s %12s" % ("t", "rho", "sqrt(J2)", "P", "eps_p", "ep", "D_s"))
     for k in range(len(t)):
-        print("%12.5e %12.5e %12.5e %12.5e %12.5e %12.5e"
-              % (t[k], r["sqrtJ2"][k], r["P"][k], r["eps_p"][k], r["ep"][k], r["D"][k]))
+        print("%12.5e %12.5e %12.5e %12.5e %12.5e %12.5e %12.5e"
+              % (t[k], r["rho"][k], r["sqrtJ2"][k], r["P"][k], r["eps_p"][k], r["ep"][k], r["D"][k]))
 
 
 if __name__ == "__main__":
