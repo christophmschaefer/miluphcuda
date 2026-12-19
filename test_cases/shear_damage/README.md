@@ -92,4 +92,33 @@ constitutive model on the SPH state itself: D_s integrated from the output, sum 
 
 ## Results
 
-Not run yet (patches compile-tested only, nvcc 12.0, sm_61).
+cpt-endor (GTX 1080 Ti, sm_61), December 2026, rk2_adaptive, dx = 0.04 m (125000 particles, 1728 in the central
+cube), NSTEPS = 4000, 20 outputs; all five cases PASS, against the reference and for the constitutive model on the SPH
+state. Largest errors over all outputs:
+
+| case | D_s    | sqrt(J2) | P       | ep      | rho/rho_ref | D_self  | Y_self  |
+|------|--------|----------|---------|---------|-------------|---------|---------|
+| p0.0 | 7.0e-3 | 5.0e-3   | 6.8e-3  | 4.7e-3  | 7.6e-4      | 2.0e-3  | 1.0e-2  |
+| p0.6 | 6.7e-3 | 4.1e-3   | 5.2e-3  | 8.4e-3  | 7.6e-4      | 5.5e-4  | 1.7e-3  |
+| p1.8 | 1.2e-2 | 3.2e-4   | 3.7e-3  | 1.2e-3  | 7.6e-4      | 1.4e-3  | 2.8e-4  |
+| p3.5 | 6.3e-4 | 1.4e-4   | 3.1e-3  | 5.4e-4  | 7.6e-4      | 8.8e-5  | 2.1e-4  |
+| p6.0 | 1.1e-4 | 1.2e-4   | 2.7e-3  | 8.4e-4  | 7.6e-4      | 4e-17   | 1.5e-4  |
+| TOL  | 2e-2   | 2e-2     | 1e-2    | 3e-2    | 1e-3        | 3e-2    | 2e-2    |
+
+The spread of D_s in the central cube stays below 2e-4, the tensile damage is 0, /damage_total = min(1, D_s), and
+P_Tillotson(rho, e) reproduces /p to machine precision.
+
+- The deviation of the density is the same in all cases (to all printed digits), so it is kinematic: rho/rho_ref - 1
+  first falls as about -0.05 (epsdot t)^2, reaches -6.4e-4 at about 65 % of t_end and rises to +7.6e-4 at t_end.
+  Most likely the raw kernel gradient in drhodt (TENSORIAL_CORRECTION_FOR_DRHODT 0) on the increasingly distorted
+  lattice (not yet checked with TENSORIAL_CORRECTION_FOR_DRHODT 1). It causes the pressure errors of a few 1e-3,
+  and the largest damage error, in p1.8, where eps_f(P) is steepest (P_bd < P < P_bp): D_s is 0.011 above the
+  reference while D_self, integrated from the SPH state, agrees to 1.4e-3.
+- Y_self is largest in p0.0 (1 %, relative to Y_0 = 90 MPa): at the first output, while D_s jumps to 1 within a
+  few steps, sqrt(J2) = 8.2 MPa vs. Y(P, D) = 7.3 MPa. Presumably because plasticityModel() uses the damage of the
+  previous stage (damageLimit() runs before it); not checked.
+
+Not yet run: the predictor-corrector integrators (monaghan_pc, euler_pc) and a resolution study (DX = 0.02).
+
+With SAFETY = 1.25 (first runs), the release from the surfaces reached the central cube in p6.0 during the last
+outputs (spread of D_s up to 3e-3, density falling); hence SAFETY = 1.5.
