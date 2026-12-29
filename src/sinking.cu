@@ -118,7 +118,8 @@ __global__ void ParticleSinking()
             h_circ = sqrt(gravConst * pointmass.m[n] * distance);
 
 		    //check if particle is to be accreted (bound) to sink: particle velocity < escape velocity && specific angular momentum of particle < angular momentum to form circular orbit
-		    if (vel < vel_esc && h < h_circ) {
+            /* inside SINK_SURFACE_FRACTION*rmin the point mass is a solid body: accrete without the bound test */
+		    if (distance < SINK_SURFACE_FRACTION * pointmass.rmin[n] || (vel < vel_esc && h < h_circ)) {
 #if UPDATE_SINK_VALUES
 			    UpdateSinkValues(n, i);
 #endif //UPDATE_SINK_VALUES

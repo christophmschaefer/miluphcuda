@@ -44,6 +44,7 @@
 #define REMOVAL_LOG_MAX 1000000 // max. number of log entries between two output files
 #define PARTICLE_ACCRETION 0 // check if particle is bound to one of the sink particles (crossed the accretion radius, rmin); if also UPDATE_SINK_VALUES 1: particle is accreted and ignored afterwards, else: continues orbiting without being accreted
 #define UPDATE_SINK_VALUES 0 // add to sink the quantities of the accreted particle: mass, velocity and COM
+#define SINK_SURFACE_FRACTION 0.0 // with PARTICLE_ACCRETION: a particle closer than SINK_SURFACE_FRACTION*rmin to a point mass is accreted without the bound test (0.0: bound test only)
 
 // Barnes-Hut tree self-gravity (-s, see gravity.cu and test_cases/gravity_quadrupole)
 // GRAVITY_QUADRUPOLE: in addition to the mass and centre of mass, the inner nodes carry the traceless quadrupole
